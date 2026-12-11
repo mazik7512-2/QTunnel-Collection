@@ -326,6 +326,29 @@ QVPN::Core::NetAddr::NetAddr(std::string_view data)
 	ip_ = Tools::parse_net_addr(data);
 }
 
+QVPN::Core::NetAddr::NetAddr(const NetAddr& other)
+{
+	ip_ = other.ip_;
+}
+
+QVPN::Core::NetAddr::NetAddr(NetAddr&& other) noexcept
+{
+	ip_ = std::move(other.ip_);
+}
+
+QVPN::Core::NetAddr& QVPN::Core::NetAddr::operator=(const NetAddr& other)
+{
+	ip_ = other.ip_;
+	return *this;
+}
+
+QVPN::Core::NetAddr& QVPN::Core::NetAddr::operator=(NetAddr&& other) noexcept
+{
+	ip_ = std::move(other.ip_);
+	return *this;
+}
+
+
 size_t QVPN::Core::NetAddr::get_addr_size() const
 {
 	return ip_.size();
@@ -462,6 +485,32 @@ consteval QVPN::Core::QVPNLib::UInt QVPN::Core::QVPNLib::get_patch_version() con
 	return patch_ver_;
 }
 
+consteval std::string_view QVPN::Core::QVPNLib::get_major_name() const
+{
+	return major_name_;
+}
+
+consteval std::string_view QVPN::Core::QVPNLib::get_minor_name() const
+{
+	return minor_name_;
+}
+
+consteval std::string_view QVPN::Core::QVPNLib::get_patch_name() const
+{
+	return patch_name_;
+}
+
+consteval std::string QVPN::Core::QVPNLib::get_full_name() const
+{
+	std::string name{};
+	name.append(major_name_);
+	name.append(" ");
+	name.append(minor_name_);
+	name.append(" ");
+	name.append(patch_name_);
+	return name;
+}
+
 constexpr std::string QVPN::Core::QVPNLib::get_library_version() const
 {
 	std::string lib_ver(u_number_to_string(major_ver_));
@@ -481,6 +530,11 @@ constexpr std::string QVPN::Core::QVPNLib::get_full_library_name() const
 	full_lib_name += u_number_to_string(minor_ver_);
 	full_lib_name += ".";
 	full_lib_name += u_number_to_string(patch_ver_);
+	full_lib_name += patch_name_;
+	full_lib_name += " ";
+	full_lib_name += major_name_;
+	full_lib_name += "-";
+	full_lib_name += minor_name_;
 	return full_lib_name;
 }
 
@@ -1330,7 +1384,7 @@ std::pair<size_t, size_t> QVPN::Core::ObjectsSeparator::get_object_separators(si
 std::pair<size_t, size_t> QVPN::Core::ObjectsSeparator::get_objects_separators_by_size(size_t size)
 {
 	auto it = find_last_sep_by_size(size);
-	return separators_[it];
+	return std::make_pair<>(separators_[0].first, separators_[it].second);
 }
 
 std::pair<size_t, size_t> QVPN::Core::ObjectsSeparator::get_object_separators(size_t i) const
@@ -1341,7 +1395,7 @@ std::pair<size_t, size_t> QVPN::Core::ObjectsSeparator::get_object_separators(si
 std::pair<size_t, size_t> QVPN::Core::ObjectsSeparator::get_objects_separators_by_size(size_t size) const
 {
 	auto it = find_last_sep_by_size(size);
-	return separators_[it];
+	return std::make_pair<>(separators_[0].first, separators_[it].second);
 }
 
 std::pair<size_t, size_t> QVPN::Core::ObjectsSeparator::get_last_object_separators()

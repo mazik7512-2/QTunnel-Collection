@@ -16,7 +16,7 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <netinet/tcp.h>
-#include <qvpn_structures.hpp>
+#include <qvpn_net_rules.hpp>
 
 using SOCKET = long int;
 
@@ -46,9 +46,59 @@ namespace QVPN {
 		using QVPNSocketData = QVPN::Core::QVPNSocketData;
 
 
+		class LinuxStaticEvents
+		{
+			using LoadResult = QVPN::Core::LoadResult;
+
+		public:
+
+			static const LoadResult load_bpf_programm_to_mem(std::string_view bpf_prog = "filter.bpf.o");
+
+		};
+
+
+		const auto bpf_prog_mem = NetTools::LinuxStaticEvents::load_bpf_programm_to_mem();
+
 
 		class QVPN_Socket;
 		class QVPN_RawSocket;
+
+
+		class eBPFEngine
+		{
+		private:
+
+			bpf_object* obj_ = nullptr;
+			bpf_program* prog_ = nullptr;
+			bpf_map* filter_map_ = nullptr;
+			int prog_fd_ = -1;
+			int filter_map_fd_ = -1;
+
+		public:
+
+			eBPFEngine() = default;
+
+			eBPFEngine(const eBPFEngine& other);
+			eBPFEngine(eBPFEngine&& other) noexcept;
+
+			eBPFEngine& operator=(const eBPFEngine& other);
+			eBPFEngine& operator=(eBPFEngine&& other) noexcept;
+
+			bool init();
+			bool set_filter(QVPN_SocketFilter& f, QVPN_RawSocket& raw_socket);
+			bool delete_filter(QVPN_RawSocket& raw_socket);
+			bool close();
+
+		};
+
+		enum QVPN_SocketFlags : int
+		{
+			SF_MSG_DONTWAIT = MSG_DONTWAIT,
+			SF_MSG_WAITFORONE = MSG_WAITFORONE,
+			SF_MSG_WAITALL = MSG_WAITALL,
+
+			SF_MSG_NOSIGNAL = MSG_NOSIGNAL
+		};
 
 
 		class QVPNMetaSocketData
@@ -75,17 +125,25 @@ namespace QVPN {
 		{
 		public:
 
+			using SocketFlags = QVPN_SocketFlags;
+
 			using Socket = QVPN_Socket;
 			using RawSocket = QVPN_RawSocket;
 			using SocketFilter = QVPN_SocketFilter;
+			using NetRule = RawSocketStabilityRule<QVPN::Core::TransportProtocol::TCP>;
+			using FilterEngine = eBPFEngine;
 
 			static Socket create_socket(QVPN::Core::NetProtocol net_proto, QVPN::Core::TransportProtocol t_proto);
 			static RawSocket create_raw_socket(QVPN::Core::NetProtocol net_proto, QVPN::Core::TransportProtocol t_proto);
 
 			static Socket create_socket_by_connection(NetProtocol net_proto, TransportProtocol t_proto, const QVPNSocketData& connection_data, UInt local_isn, UInt remote_isn);
 
+			static eBPFEngine create_filter_engine();
+
 			static SocketFilter create_socket_filter(const QVPN::Core::QVPNSocketData& s_data);
 			static SocketFilter create_socket_filter(const QVPN::Core::QVPNServerSocketData& s_data);
+
+			static NetRule create_net_rule();
 
 			static UShort hton(UShort num);
 			static UShort ntoh(UShort num);
@@ -274,7 +332,6 @@ namespace QVPN {
 			{
 				Socket operator()(SOCKET& socket, NetProtocol net_proto, TransportProtocol t_proto)
 				{
-					// TODO: не уверен что будет работать
 					sockaddr_in6 sock_addr{};
 					socklen_t addr_len = sizeof(sock_addr);
 
@@ -472,48 +529,15 @@ namespace QVPN {
 			};
 
 
-			static int socket_filter_wrapper(QVPN_SocketFilter& f)
+			struct BPFSocketFilterData
 			{
-				bpf_object* obj;
-				bpf_program* prog;
-				bpf_map *map;
-				int prog_fd, map_fd;
-				int err;
+				int prog_fd = -1;
+				bpf_object* obj = nullptr;
+			};
 
-				obj = bpf_object__open_file("./filter.bpf.o", NULL);
-				if (libbpf_get_error(obj))
-				{
-					printf("Cannot open file %d\n", errno);
-				}
-
-				err = bpf_object__load(obj);
-				if (err)
-				{
-					printf("Cannot load obj %d\n", err);
-				}
-
-				prog = bpf_object__find_program_by_name(obj, "filter_by_addr_port");
-				if (!prog)
-				{
-					printf("Cannot find program\n");
-				}
-				prog_fd = bpf_program__fd(prog);
-
-				map = bpf_object__find_map_by_name(obj, "filter_map");
-				if (!map)
-				{
-					printf("Cannot find map\n");
-				}
-
-				auto& filter = f.get_filters();
-				bool allow = true;
-
-				err = bpf_map__update_elem(map, &filter, sizeof(filter), &allow, sizeof(allow), BPF_ANY);
-				if (err)
-				{
-					printf("Error to add/update elem to bpf map");
-				}
-				return prog_fd;
+			static void socket_filter_close_wrapper(bpf_object* obj)
+			{
+				bpf_object__close(obj);
 			}
 
 
@@ -614,6 +638,7 @@ namespace QVPN {
 		public:
 			static constexpr int buffer_size = 1 << 16;
 			using SocketFilter = QVPN_SocketFilter;
+			using SocketHandle = SOCKET;
 
 		private:
 			SOCKET socket_;
@@ -757,18 +782,13 @@ namespace QVPN {
 
 			void apply_settings(const QVPNSocketSettings& settings)
 			{
-				char optval = static_cast<char>(settings.ip_header());
-				int optlen = sizeof(optval);
-				if (setsockopt(socket_, IPPROTO_IP, IP_HDRINCL, &optval, optlen) == -1)
-				{
-					perror("Failed to apply IP_HDRINCL to socket");
-				}
+				// IP_HDRINCL WORK ONLY FOR RAW SOCKETS
 
 				int timeout = settings.receive_timeout_ms();
 				timeval tv;
 				tv.tv_sec = 0;
 				tv.tv_usec = timeout;;
-				optlen = sizeof(tv);
+				int optlen = sizeof(tv);
 				if (setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, &tv, optlen) == -1)
 				{
 					perror("Failed to apply timeout option to socket");
@@ -819,6 +839,10 @@ namespace QVPN {
 
 			QVPN::Core::SocketRepairStatus append_socket_to_connection(const QVPNSocketData& connection_data, UInt local_isn, UInt remote_isn);
 
+			SocketHandle get_socket_handle() const;
+
+			ULong get_socket_cookie() const;
+
 		};
 
 
@@ -827,8 +851,10 @@ namespace QVPN {
 		public:
 			static constexpr int buffer_size = 1 << 16;
 			using SocketFilter = QVPN_SocketFilter;
+			using SocketHandle = SOCKET;
 
 		private:
+
 			SOCKET socket_;
 
 			QVPNSocketData socket_data_{};
@@ -1000,11 +1026,7 @@ namespace QVPN {
 					perror("Failed to apply timeout option to raw socket");
 				}
 
-				int no_delay = static_cast<int>(settings.tcp_no_delay());
-				if (setsockopt(socket_, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof(no_delay)))
-				{
-					perror("Failed to apply TCP_NO_DELAY option to raw socket");
-				}
+				// TCP NO DELAY DONT WORK ON RAW SOCKETS
 			}
 
 			template <QVPN::Core::is_addr Addr>
@@ -1042,7 +1064,52 @@ namespace QVPN {
 				return sf_data;
 			}
 
-			void filter(QVPN_SocketFilter& filter);
+			SocketHandle get_socket_handle() const;
+
+			ULong get_socket_cookie() const;
+
+		};
+
+
+		// TODO: добавить получение локального/удаленного адреса сюда и убрать из send
+		class SocketInfo
+		{
+			using UInt = QVPN::Core::BaseTypes::UInt;
+
+
+			template <class Socket, QVPN::Core::is_addr Addr, QVPN::Core::is_socket_filter SocketFilter>
+				requires QVPN::Core::is_socket<Socket, Addr> || QVPN::Core::is_raw_socket<Socket, Addr, SocketFilter>
+			UInt get_socket_mtu_ipv4(const Socket& socket)
+			{
+				int mtu = 0;
+				socklen_t len = sizeof(mtu);
+				if (getsockopt(socket.get_socket_handle(), IPPROTO_IP, IP_MTU, &mtu, &len) < 0) {
+					return -1;
+				}
+				return mtu;
+			}
+
+		public:
+
+			template <class Socket, QVPN::Core::is_addr Addr, QVPN::Core::is_socket_filter SocketFilter>
+			requires QVPN::Core::is_socket<Socket, Addr> || QVPN::Core::is_raw_socket<Socket, Addr, SocketFilter>
+			UInt get_socket_mtu(const Socket& socket)
+			{
+
+				auto net = socket.get_net_proto();
+
+				switch (net)
+				{
+				case NetProtocol::IPv4:
+					return get_socket_mtu_ipv4(socket);
+				case NetProtocol::IPv6:
+					return -1;
+				case NetProtocol::NET_UNDEFINED:
+					return -1;
+				default:
+					return -1;
+				}
+			}
 
 		};
 

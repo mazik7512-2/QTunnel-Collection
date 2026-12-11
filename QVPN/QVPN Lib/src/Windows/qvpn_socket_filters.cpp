@@ -192,7 +192,7 @@ QVPN::NetTools::QVPN_SocketFilter::SocketFilter_t QVPN::NetTools::QVPN_SocketFil
 }*/
 #endif
 
-QVPN::NetTools::QVPN_SocketFilter::QVPN_SocketFilter(const QVPN::Core::QVPNSocketData& s_data)
+QVPN::NetTools::QVPN_SocketFilter::QVPN_SocketFilter(const QVPN::Core::QVPNSocketData& s_data, bool allow)
 {
     filter_.net_proto = static_cast<UByte>(s_data.net_proto);
     filter_.transport_proto = static_cast<UByte>(s_data.transport_proto);
@@ -211,9 +211,11 @@ QVPN::NetTools::QVPN_SocketFilter::QVPN_SocketFilter(const QVPN::Core::QVPNSocke
 
     filter_.src_port = s_data.local_port;
     filter_.dst_port = s_data.remote_port;
+
+    filter_.allow = allow;
 }
 
-QVPN::NetTools::QVPN_SocketFilter::QVPN_SocketFilter(const QVPN::Core::QVPNServerSocketData& s_data)
+QVPN::NetTools::QVPN_SocketFilter::QVPN_SocketFilter(const QVPN::Core::QVPNServerSocketData& s_data, bool allow)
 {
     filter_.net_proto = static_cast<UByte>(s_data.net_proto);
     filter_.transport_proto = static_cast<UByte>(s_data.transport_proto);
@@ -232,6 +234,8 @@ QVPN::NetTools::QVPN_SocketFilter::QVPN_SocketFilter(const QVPN::Core::QVPNServe
 
     filter_.src_port = s_data.local_port;
     filter_.dst_port = s_data.remote_port;
+
+    filter_.allow = allow;
 }
 
 void QVPN::NetTools::QVPN_SocketFilter::ipv4()
@@ -300,6 +304,11 @@ void QVPN::NetTools::QVPN_SocketFilter::udp()
 void QVPN::NetTools::QVPN_SocketFilter::custom_protocol(UByte proto)
 {
     filter_.transport_proto = proto;
+}
+
+void QVPN::NetTools::QVPN_SocketFilter::allow(bool set)
+{
+    filter_.allow = set;
 }
 
 QVPN::NetTools::QVPN_SocketFilter::SocketFilter_t& QVPN::NetTools::QVPN_SocketFilter::get_filters()

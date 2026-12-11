@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.1)  # Минимальная версия проекта
 
 # C++
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Project
 set(PROJECT_NAME "QVPN Collection")
 project(${PROJECT_NAME}   
-	VERSION 0.5
+	VERSION 0.1
 	DESCRIPTION "QVPN Project"
 	LANGUAGES CXX C
 )
@@ -198,11 +198,10 @@ if(QVPN_BUILD_SERVER OR QVPN_BUILD_ALL)
 		target_link_libraries(${QVPN_LIBRARY_NAME} PRIVATE libbpf elf z)
 		target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${LIBBPF_INSTALL}/include")
 
-
 		# Опционально: автоматическая компиляция eBPF‑программы
 		add_custom_command(
 			OUTPUT ${TARGET_DIRECTORY}/filter.bpf.o
-			COMMAND clang -target bpf -O2 -g 
+			COMMAND clang -target bpf -g -O2 
 				-I ${LIBBPF_SRC}/src
 				-c "${CMAKE_CURRENT_SOURCE_DIR}/${QVPN_SOCKET_FILTER_PATH}/src/${CMAKE_SYSTEM_NAME}/bpf/bpf_filter.c" 
 				-o ${TARGET_DIRECTORY}/filter.bpf.o
@@ -210,7 +209,96 @@ if(QVPN_BUILD_SERVER OR QVPN_BUILD_ALL)
 			COMMENT "Compile filter.bpf.o to ${TARGET_DIRECTORY}"
 		)
 		add_custom_target(bpf_prog DEPENDS ${TARGET_DIRECTORY}/filter.bpf.o)
+
 		add_dependencies(${QVPN_LIBRARY_NAME} bpf_prog)
+
+		# Подключение libmnl и libnfnl
+		
+		# Определяем пути, куда ExternalProject установит библиотеку
+		set(MNL_INSTALL_DIR ${CMAKE_BINARY_DIR}/libmnl_install)
+		set(MNL_INCLUDE_DIR ${MNL_INSTALL_DIR}/include)
+		set(MNL_LIBRARY ${MNL_INSTALL_DIR}/lib/libmnl.a) # Или .so, в зависимости от сборки
+
+		ExternalProject_Add(libmnl_ext
+			SOURCE_DIR ${CMAKE_MODULE_PATH}/libmnl
+			CONFIGURE_COMMAND sh autogen.sh && ./configure --prefix=${MNL_INSTALL_DIR} --disable-shared --enable-static
+			BUILD_COMMAND make
+			INSTALL_COMMAND make install
+			BUILD_IN_SOURCE 1
+			BUILD_BYPRODUCTS ${MNL_LIBRARY}
+		)
+		file(MAKE_DIRECTORY ${MNL_INCLUDE_DIR})
+		# Создаём "пустую" цель-библиотеку, которую сможет использовать ваш проект
+		add_library(libmnl STATIC IMPORTED GLOBAL)
+		add_dependencies(libmnl libmnl_ext) # Говорим, что цель зависит от сборки ExternalProject
+
+		set_target_properties(libmnl PROPERTIES
+			IMPORTED_LOCATION ${MNL_LIBRARY}
+			INTERFACE_INCLUDE_DIRECTORIES ${MNL_INCLUDE_DIR}
+		)
+
+		target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${MNL_INCLUDE_DIR}")
+
+		set(NFTNL_INSTALL_DIR ${CMAKE_BINARY_DIR}/libnftnl_install)
+		set(NFTNL_INCLUDE_DIR ${NFTNL_INSTALL_DIR}/include)
+		set(NFTNL_LIBRARY ${NFTNL_INSTALL_DIR}/lib/libnftnl.a)
+
+		set(LIBMNL_CFLAGS "-I${MNL_INSTALL_DIR}/include")
+		set(LIBMNL_LIBS "-L${MNL_INSTALL_DIR}/lib -lmnl")
+
+		ExternalProject_Add(libnftnl_ext
+			SOURCE_DIR ${CMAKE_MODULE_PATH}/libnftnl
+			CONFIGURE_COMMAND sh -c "PKG_CONFIG_PATH=${MNL_INSTALL_DIR}/lib/pkgconfig sh autogen.sh && PKG_CONFIG_PATH=${MNL_INSTALL_DIR}/lib/pkgconfig ./configure --prefix=${NFTNL_INSTALL_DIR} --disable-shared --enable-static"
+			BUILD_COMMAND make
+			INSTALL_COMMAND make install
+			BUILD_IN_SOURCE 1
+			BUILD_BYPRODUCTS ${NFTNL_LIBRARY}
+			# Важно: libnftnl зависит от libmnl. Указываем, что её надо собрать после.
+			DEPENDS libmnl_ext
+		)
+		file(MAKE_DIRECTORY ${NFTNL_INCLUDE_DIR})
+		add_library(libnftnl STATIC IMPORTED GLOBAL)
+		add_dependencies(libnftnl libnftnl_ext)
+
+		set_target_properties(libnftnl PROPERTIES
+			IMPORTED_LOCATION ${NFTNL_LIBRARY}
+			INTERFACE_INCLUDE_DIRECTORIES ${NFTNL_INCLUDE_DIR}
+		)
+
+		add_dependencies(${QVPN_LIBRARY_NAME} libnftnl) 
+
+		target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${NFTNL_INCLUDE_DIR}")
+
+
+		set(NFTABLES_INSTALL_DIR ${CMAKE_BINARY_DIR}/nftables_install)
+		set(NFTABLES_INCLUDE_DIR ${NFTABLES_INSTALL_DIR}/include)
+		set(NFTABLES_LIBRARY ${NFTABLES_INSTALL_DIR}/lib/libnftables.a) # Или .so, в зависимости от сборки
+
+		set(NFTABLES_PKG_CONFIG_PATH ${NFTABLES_INSTALL_DIR}/lib/pkgconfig)
+
+		ExternalProject_Add(nftables_ext
+			SOURCE_DIR ${CMAKE_MODULE_PATH}/nftables
+			CONFIGURE_COMMAND sh -c "PKG_CONFIG_PATH=${MNL_INSTALL_DIR}/lib/pkgconfig:${NFTNL_INSTALL_DIR}/lib/pkgconfig sh autogen.sh && PKG_CONFIG_PATH=${MNL_INSTALL_DIR}/lib/pkgconfig:${NFTNL_INSTALL_DIR}/lib/pkgconfig ./configure --prefix=${NFTABLES_INSTALL_DIR} --disable-shared --enable-static --disable-man-doc --with-mini-gmp --without-cli"
+			BUILD_COMMAND make
+			INSTALL_COMMAND make install
+			BUILD_IN_SOURCE 1
+			BUILD_BYPRODUCTS ${NFTABLES_LIBRARY}
+			DEPENDS libmnl_ext libnftnl_ext
+		)
+		file(MAKE_DIRECTORY ${NFTABLES_INCLUDE_DIR})
+		# Создаём "пустую" цель-библиотеку, которую сможет использовать ваш проект
+		add_library(nftables STATIC IMPORTED GLOBAL)
+		add_dependencies(nftables nftables_ext) # Говорим, что цель зависит от сборки ExternalProject
+
+		set_target_properties(nftables PROPERTIES
+			IMPORTED_LOCATION ${NFTABLES_LIBRARY}
+			INTERFACE_INCLUDE_DIRECTORIES ${NFTABLES_INCLUDE_DIR}
+		)
+
+		target_link_libraries(${QVPN_LIBRARY_NAME} PRIVATE nftables libnftnl libmnl)
+		target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${NFTABLES_INCLUDE_DIR}")
+
+		add_dependencies(${QVPN_LIBRARY_NAME} nftables)
 
 	endif()
 

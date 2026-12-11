@@ -35,9 +35,9 @@ namespace QVPN
 			static constexpr UInt minor_ver_ = 1;
 			static constexpr UInt patch_ver_ = 0;
 
-			//static constexpr std::string_view lib_ver_ = "0.1.0";
-
-			//static constexpr std::string_view full_lib_name_ = "QVPN Library v0.1.0";
+			static constexpr std::string_view major_name_ = "alpha";
+			static constexpr std::string_view minor_name_ = "Galaxy";
+			static constexpr std::string_view patch_name_ = "";
 
 			static constexpr UInt last_compatible_major_ver_ = 0;
 			static constexpr UInt last_compatible_minor_ver_ = 1;
@@ -73,6 +73,10 @@ namespace QVPN
 			consteval UInt get_major_version() const;
 			consteval UInt get_minor_version() const;
 			consteval UInt get_patch_version() const;
+			consteval std::string_view get_major_name() const;
+			consteval std::string_view get_minor_name() const;
+			consteval std::string_view get_patch_name() const;
+			consteval std::string get_full_name() const;
 			constexpr std::string get_library_version() const;
 			constexpr std::string get_full_library_name() const;
 			consteval bool is_compatible(UInt major, UInt minor, UInt patch) const;
@@ -106,18 +110,21 @@ namespace QVPN
 		concept is_logger =
 			requires (LoggerImpl l, std::string_view data, LoggerVerboseLevel level, details::DummyArg arg1, details::DummyArg1 arg2, details::DummyArg2 arg3) {
 
-				{ l.info(data) } -> std::same_as<void>;
 				{ l.info(data, arg1, arg2, arg3) } -> std::same_as<void>;
-				{ l.success(data) } -> std::same_as<void>;
-				{ l.success(data, arg1, arg2, arg3) } -> std::same_as<void>;
-				{ l.fail(data) } -> std::same_as<void>;
-				{ l.fail(data, arg1, arg2, arg3) } -> std::same_as<void>;
-				{ l.warning(data) } -> std::same_as<void>;
-				{ l.warning(data, arg1, arg2, arg3) } -> std::same_as<void>;
-				{ l.simple_info(data) } -> std::same_as<void>;
-				{ l.simple_info(data, arg1, arg2, arg3) } -> std::same_as<void>;
+				{ l.important_info(data, arg1, arg2, arg3) } -> std::same_as<void>;
 
-				{ l.set_verbosity(level) } -> std::same_as<void>;
+				{ l.success(data, arg1, arg2, arg3) } -> std::same_as<void>;
+				{ l.important_success(data, arg1, arg2, arg3) } -> std::same_as<void>;
+
+				{ l.fail(data, arg1, arg2, arg3) } -> std::same_as<void>;
+				{ l.important_fail(data, arg1, arg2, arg3) } -> std::same_as<void>;
+
+				{ l.warning(data, arg1, arg2, arg3) } -> std::same_as<void>;
+				{ l.important_warning(data, arg1, arg2, arg3) } -> std::same_as<void>;
+
+				{ l.simple_print(data, arg1, arg2, arg3) } -> std::same_as<void>;
+				{ l.important_print(data, arg1, arg2, arg3) } -> std::same_as<void>;
+
 
 				{ l.set_prefix(data) } -> std::same_as<void>;
 				{ l.clear_prefix() } -> std::same_as<void>;
@@ -369,6 +376,12 @@ namespace QVPN {
 			NetAddr(const IPv6Address& data);
 			NetAddr(std::string_view data);
 
+			NetAddr(const NetAddr& other);
+			NetAddr(NetAddr&& other) noexcept;
+
+			NetAddr& operator=(const NetAddr& other);
+			NetAddr& operator=(NetAddr&& other) noexcept;
+
 			size_t get_addr_size() const;
 			NetProtocol get_addr_family() const;
 
@@ -446,22 +459,26 @@ namespace QVPN {
 
 		template <class Filter>
 		concept is_filter_type =
-			requires (Filter f, typename Filter::Convertable_from c_f) {
+			requires (Filter f, typename Filter::Convertable_from_object c_f, typename Filter::Convertable_from_view c_fv) {
 
-			typename Filter::Convertable_to;
-			typename Filter::Convertable_from;
+			typename Filter::Convertable_to_object;
+			typename Filter::Convertable_to_view;
+			typename Filter::Convertable_from_object;
+			typename Filter::Convertable_from_view;
 
 			{ f.operator&&(std::declval<const Filter&>()) } -> std::same_as<Filter&>;
 			{ f.operator||(std::declval<const Filter&>()) } -> std::same_as<Filter&>;
 			{ f.operator!() } -> std::same_as<Filter&>;
 			{ Filter(c_f) };
-			{ f.operator Filter::Convertable_to() };
+			{ Filter(c_fv) };
+			{ f.operator Filter::Convertable_to_object() };
+			{ f.operator Filter::Convertable_to_view() };
 		};
 
 
 		template <class Filter>
 		concept is_filter =
-			requires (Filter f) {
+			requires (Filter f, Filter::Filter_t& ft_ref) {
 
 			typename Filter::Filter_t;
 
@@ -482,6 +499,7 @@ namespace QVPN {
 			{ f.incoming_traffic() } -> std::same_as<typename Filter::Filter_t>;
 			{ f.local_traffic() } -> std::same_as<typename Filter::Filter_t>;
 			{ f.injected() } -> std::same_as<typename Filter::Filter_t>;
+			{ f.expr(ft_ref) } -> std::same_as<typename Filter::Filter_t>;
 		};
 
 
@@ -799,10 +817,10 @@ namespace QVPN {
 			std::pair<size_t, size_t> get_objects_separators_by_num(size_t size) const;
 
 			std::pair<size_t, size_t> get_object_separators(size_t i);
-			std::pair<size_t, size_t> get_objects_separators_by_size(size_t size);
+			std::pair<size_t, size_t> get_objects_separators_by_size(size_t size); // get objects from start
 
 			std::pair<size_t, size_t> get_object_separators(size_t i) const;
-			std::pair<size_t, size_t> get_objects_separators_by_size(size_t size) const;
+			std::pair<size_t, size_t> get_objects_separators_by_size(size_t size) const; // get objects from start
 
 			std::pair<size_t, size_t> get_last_object_separators();
 			std::pair<size_t, size_t> get_last_object_separators() const;
@@ -1115,8 +1133,6 @@ namespace QVPN {
 			using BytesParseSignal = QVPN::Core::BytesParseSignal;
 
 			NetStatus status{};
-			//std::vector<SeparatorType> separators;
-			//std::vector<UByte> data{};
 
 			ObjectsBuffer data_{};
 
@@ -1130,39 +1146,16 @@ namespace QVPN {
 				return AppLevelProtoTemplate::bytes_parse(begin, end);
 			}
 			
-			/*
-			size_t get_last_object()
-			{
-				if (separators.size() == 0)
-					separators.emplace_back(0, 0);
-				auto last = separators.size() - 1;
-				return last;
-			}
-			*/
-
 			// add full object
 			void _add_object(UByte* begin, UByte* end)
 			{
 				data_.add_object(begin, end);
-				/*
-				data.insert(data.end(), begin, end);
-				auto start = data.size() - std::distance(begin, end);
-				auto fin = data.size();
-				separators.emplace_back(start, fin);
-				*/
 			}
 
 			// add data to not full object
 			void _add_data_to_object(UByte* begin, UByte* end)
 			{
 				data_.add_data_to_last_object(begin, end);
-				/*
-				auto last = get_last_object();
-				auto start = separators[last].first;
-				data.insert(data.end(), begin, end);
-				auto fin = data.size();
-				separators[last].second = fin;
-				*/
 			}
 
 			SafeReceiveSignal parse_data(BaseTypes::UByte* begin, BaseTypes::UByte* end)
@@ -1215,62 +1208,8 @@ namespace QVPN {
 						return SafeReceiveSignal::SFR_ERROR;
 					}
 				}
-				/*
-				auto last = get_last_object();
-				auto start = separators[last].first;
-
-				data.insert(data.end(), begin, end); // raw add
-
-				auto fin = data.size();
-				separators[last].second = fin;
-
-				while (true)
-				{
-					auto parse_res = parse_object(data.data() + start, data.data() + fin);
-					switch (parse_res.bp_signal)
-					{
-					case BytesParseSignal::BP_FULL_OBJECT:
-						return SafeReceiveSignal::SFR_FULL_DATA;
-						break;
-					case BytesParseSignal::BP_NOT_FULL_OBJECT:
-						return SafeReceiveSignal::SFR_WAIT_DATA;
-						break;
-					case BytesParseSignal::BP_FULL_OBJECT_AND_TAIL:
-					{
-						auto size = std::distance(parse_res.begin, parse_res.end); // size of object
-						auto tail_size = std::distance(parse_res.end, parse_res.real_end); // tail size
-						auto tail_start = separators[last].second; // tail start
-						separators[last].second = separators[last].first + size; // cut tail from full object
-						separators.emplace_back(tail_start, tail_start + tail_size); // add tail separator
-						start = tail_start;
-						fin = start + tail_size;
-						continue;
-					}
-					default:
-						return SafeReceiveSignal::SFR_ERROR;
-						break;
-					}
-				}
-				*/
 			}
-			/*
-			size_t find_last_sep_by_size(size_t size) const
-			{
-				size_t last_sep_iter = 0;
-				size_t last_size = 0;
-				for (size_t i = 0; i < separators.size(); i++)
-				{
-					if (last_size <= size)
-					{
-						last_size = separators[i].second;
-						last_sep_iter = i;
-					}
-					else
-						break;
-				}
-				return last_sep_iter;
-			}
-			*/
+
 		public:
 
 			SafeReceiveSignal add_objects_and_validate(SafeReceiveSignal prev_signal, BaseTypes::UByte* begin, BaseTypes::UByte* end)
@@ -1303,70 +1242,37 @@ namespace QVPN {
 			std::pair<ConstDataIterator_t, ConstDataIterator_t> get_object_bytes(size_t i) const
 			{
 				return data_.get_object(i);
-				/*
-				auto [b, e] = separators[i];
-				return std::pair<ConstDataIterator_t, ConstDataIterator_t>(data.data() + b, data.data() + e);
-				*/
 			}
 
 			std::pair<DataIterator_t, DataIterator_t> get_object_bytes(size_t i)
 			{
 				return data_.get_object(i);
-				/*
-				auto [b, e] = separators[i];
-				return std::pair<DataIterator_t, DataIterator_t>(data.data() + b, data.data() + e);
-				*/
 			}
 
 			std::pair<DataIterator_t, DataIterator_t> get_objects_bytes_by_size(size_t size = USHRT_MAX)
 			{
 				return data_.get_objects_by_size(size);
-				/*
-				auto last_iter = find_last_sep_by_size(size);
 
-				auto b = separators[0].first;
-				auto e = separators[last_iter].second;
-
-				return std::make_pair<>(data.data() + b, data.data() + e);
-				*/
 			}
 
 			std::pair<ConstDataIterator_t, ConstDataIterator_t> get_objects_bytes_by_size(size_t size = USHRT_MAX) const
 			{
 				return data_.get_objects_by_size(size);
-				/*
-				auto last_iter = find_last_sep_by_size(size);
-
-				const auto b = separators[0].first;
-				const auto e = separators[last_iter].second;
-
-				return std::make_pair<>(data.data() + b, data.data() + e);
-				*/
 			}
 
 			void pop_objects_bytes_by_size(size_t size)
 			{
 				data_.pop_by_size(size);
-				/*
-				auto last_iter = find_last_sep_by_size();
-
-				auto b = separators[0].first;
-				auto e = separators[last_iter].second;
-
-				separators.erase(separators.begin(), separators.begin() + last_iter + 1);
-				*/
 			}
 
 			UInt get_objects_num() const
 			{
 				return data_.get_objects_num();
-				//return separators.size();
 			}
 
 			AppLevelProtoTemplate get_object(size_t i) const
 			{
 				auto [b, e] = get_object(i);
-				//auto [b, e] = separators[i];
 				return AppLevelProtoTemplate(b, e);
 			}
 
@@ -1383,27 +1289,32 @@ namespace QVPN {
 			std::pair<ConstDataIterator_t, ConstDataIterator_t> to_bytes() const
 			{
 				return data_.to_bytes();
-				//return std::pair<ConstDataIterator_t, ConstDataIterator_t>(data.data(), data.data() + data.size());
 			}
 
 			std::pair<DataIterator_t, DataIterator_t> to_bytes()
 			{
 				return data_.to_bytes();
-				//return std::pair<DataIterator_t, DataIterator_t>(data.data(), data.data() + data.size());
 			}
 
 		};
 
 
+		struct LoadResult
+		{
+			bool status = false;
+			std::string_view error;
+			std::vector<BaseTypes::UByte> data{};
+		};
+
 
 		template <class SockFilter>
 		concept is_socket_filter =
-			requires (SockFilter sf, const NetAddr & addr, QVPN::Core::BaseTypes::UShort port, BaseTypes::UByte proto, BaseTypes::UByte net, const SockFilter & csf_ref, const QVPNSocketData & csd_r, const QVPNServerSocketData & cssd_r) {
+			requires (SockFilter sf, const NetAddr & addr, QVPN::Core::BaseTypes::UShort port, BaseTypes::UByte proto, BaseTypes::UByte net, const SockFilter & csf_ref, const QVPNSocketData & csd_r, const QVPNServerSocketData & cssd_r, bool allow) {
 
 			typename SockFilter::SocketFilter_t;
 
-			SockFilter{ csd_r };
-			SockFilter{ cssd_r };
+			SockFilter{ csd_r, allow };
+			SockFilter{ cssd_r, allow };
 
 			{ sf.net_ver(net) } -> std::same_as<void>;
 			{ sf.ipv4() } -> std::same_as<void>;
@@ -1417,6 +1328,8 @@ namespace QVPN {
 			{ sf.tcp() } -> std::same_as<void>;
 			{ sf.udp() } -> std::same_as<void>;
 
+			{ sf.allow(allow) } -> std::same_as<void>;
+
 			{ sf.get_filters() } -> std::same_as<typename SockFilter::SocketFilter_t&>;
 
 		};
@@ -1428,6 +1341,7 @@ namespace QVPN {
 		const QVPNSocketSettings & sock_settings, BaseTypes::UInt arg, const QVPNSocketData & sock_data) {
 
 			SocketImpl::buffer_size;
+			typename SocketImpl::SocketHandle;
 
 			{ t.reconnect(addr, port) } -> std::same_as<NetStatus>;
 			{ t.connect(addr, port) } -> std::same_as<NetStatus>;
@@ -1461,6 +1375,8 @@ namespace QVPN {
 			{ t.get_socket_data() } -> std::same_as<const QVPNSocketData&>;
 
 			{ t.append_socket_to_connection(sock_data, arg, arg) } -> std::same_as<SocketRepairStatus>;
+
+			{ t.get_socket_handle() } -> std::same_as<typename SocketImpl::SocketHandle>;
 		};
 
 		template <class SocketImpl, class Addr, class SockFilter>
@@ -1470,66 +1386,127 @@ namespace QVPN {
 
 			requires is_socket_filter<SockFilter>;
 
-		SocketImpl::buffer_size;
-		typename SocketImpl::SocketFilter;
+			SocketImpl::buffer_size;
+			typename SocketImpl::SocketFilter;
+			typename SocketImpl::SocketHandle;
 
-		{ t.reconnect(addr, port) } -> std::same_as<NetStatus>;
-		{ t.connect(addr, port) } -> std::same_as<NetStatus>;
-		{ t.disconnect() } -> std::same_as<NetStatus>;
-		{ t.close_socket() } -> std::same_as<void>;
-		{ t.disconnect_if_connected() } -> std::same_as<void>;
+			{ t.reconnect(addr, port) } -> std::same_as<NetStatus>;
+			{ t.connect(addr, port) } -> std::same_as<NetStatus>;
+			{ t.disconnect() } -> std::same_as<NetStatus>;
+			{ t.close_socket() } -> std::same_as<void>;
+			{ t.disconnect_if_connected() } -> std::same_as<void>;
 
-		{ t.bind(addr, port) } -> std::same_as<NetStatus>;
-		{ t.listen(con_limit) } -> std::same_as<NetStatus>;
-		{ t. template accept<Addr>() } -> std::same_as<SocketImpl>;
+			{ t.bind(addr, port) } -> std::same_as<NetStatus>;
+			{ t.listen(con_limit) } -> std::same_as<NetStatus>;
+			{ t. template accept<Addr>() } -> std::same_as<SocketImpl>;
 
-		{ t.send_msg(begin, end, flags) } -> std::same_as<NetStatus>;
+			{ t.send_msg(begin, end, flags) } -> std::same_as<NetStatus>;
 
-		{ t.send_mmsg(c_obv_ref, flags) } -> std::same_as<NetStatus>;
-		{ t.safe_send_mmsg(obv_ref, flags, num_tries) } -> std::same_as<NetStatus>;
+			{ t.send_mmsg(c_obv_ref, flags) } -> std::same_as<NetStatus>;
+			{ t.safe_send_mmsg(obv_ref, flags, num_tries) } -> std::same_as<NetStatus>;
 
-		{ t.send_mmsg(c_ob_ref, flags) } -> std::same_as<NetStatus>;
-		{ t.safe_send_mmsg(ob_ref, flags, num_tries) } -> std::same_as<NetStatus>;
+			{ t.send_mmsg(c_ob_ref, flags) } -> std::same_as<NetStatus>;
+			{ t.safe_send_mmsg(ob_ref, flags, num_tries) } -> std::same_as<NetStatus>;
 
-		{ t.send(begin, end, flags) } -> std::same_as<NetStatus>;
-		{ t.receive(flags) } -> std::same_as<ReceiveData>;
+			{ t.send(begin, end, flags) } -> std::same_as<NetStatus>;
+			{ t.receive(flags) } -> std::same_as<ReceiveData>;
 
-		{ t.recv_msg(flags) } -> std::same_as<ReceiveData>;
-		{ t.recv_mmsg(max_p, p_size, flags) } -> std::same_as<ReceiveDataEx>;
+			{ t.recv_msg(flags) } -> std::same_as<ReceiveData>;
+			{ t.recv_mmsg(max_p, p_size, flags) } -> std::same_as<ReceiveDataEx>;
 
-		{ t.get_local_addr() } -> std::same_as<const Addr&>;
-		{ t.get_local_port() } -> std::same_as<BaseTypes::UShort>;
+			{ t.get_local_addr() } -> std::same_as<const Addr&>;
+			{ t.get_local_port() } -> std::same_as<BaseTypes::UShort>;
 
-		{ t.get_remote_addr() } -> std::same_as<const Addr&>;
-		{ t.get_remote_port() } -> std::same_as<BaseTypes::UShort>;
+			{ t.get_remote_addr() } -> std::same_as<const Addr&>;
+			{ t.get_remote_port() } -> std::same_as<BaseTypes::UShort>;
 
-		{ t.get_transport_protocol() } -> std::same_as<TransportProtocol>;
+			{ t.get_transport_protocol() } -> std::same_as<TransportProtocol>;
 
-		{ t.apply_settings(sock_settings) } -> std::same_as<void>;
+			{ t.apply_settings(sock_settings) } -> std::same_as<void>;
 
-		{ t.template send_to<Addr>(addr, port, begin, end, flags) } -> std::same_as<NetStatus>;
-		{ t.template recv_from<Addr>(flags) } -> std::same_as<ReceiveDataWInfo<Addr>>;
+			{ t.template send_to<Addr>(addr, port, begin, end, flags) } -> std::same_as<NetStatus>;
+			{ t.template recv_from<Addr>(flags) } -> std::same_as<ReceiveDataWInfo<Addr>>;
 
-		{ t.template safe_recv<details::DummyNetLevelProtoTemplate, details::DummyTransportLevelProtoTemplate, details::DummyAppLevelProtoTemplate>(flags) } -> is_safe_receive_data;
+			{ t.template safe_recv<details::DummyNetLevelProtoTemplate, details::DummyTransportLevelProtoTemplate, details::DummyAppLevelProtoTemplate>(flags) } -> is_safe_receive_data;
 
-		{ t.is_valid() } -> std::same_as<bool>;
-		{ t.get_socket_data() } -> std::same_as<const QVPNSocketData&>;
+			{ t.is_valid() } -> std::same_as<bool>;
+			{ t.get_socket_data() } -> std::same_as<const QVPNSocketData&>;
 
-		{ t.filter(csf) } -> std::same_as<void>;
+			{ t.get_socket_handle() } -> std::same_as<typename SocketImpl::SocketHandle>;
+
 		};
 
 
-		template <class NetToolsImpl>
+		template <class FilterEngine, class SocketFilter, class RawSocket, class Addr>
+		concept is_filter_engine =
+			requires (FilterEngine fe, SocketFilter & sf, RawSocket& rs) {
+
+			requires is_socket_filter<SocketFilter>;
+			requires is_raw_socket<RawSocket, Addr, SocketFilter>;
+
+			{ fe.init() } -> std::same_as<bool>;
+			{ fe.set_filter(sf, rs) } -> std::same_as<bool>;
+			{ fe.delete_filter(rs) } -> std::same_as<bool>;
+			{ fe.close() } -> std::same_as<bool>;
+
+		};
+
+
+		template <class NetRule>
+		concept is_net_rule =
+			requires (NetRule nr, const NetRule c_nr, const NetAddr& addr) {
+
+				{ nr.create_rule() } -> std::same_as<void>;
+				{ nr.delete_rule() } -> std::same_as<void>;
+
+				{ nr.add_data_to_rule(addr) } -> std::same_as<void>;
+				{ nr.delete_data_from_rule(addr) } -> std::same_as<void>;
+
+		};
+
+
+		template <typename SocketFlags>
+		concept is_socket_flags =
+			requires {
+				{true};
+			
+			SocketFlags::SF_MSG_DONTWAIT;
+			SocketFlags::SF_MSG_WAITFORONE;
+			SocketFlags::SF_MSG_WAITALL;
+
+			SocketFlags::SF_MSG_NOSIGNAL;
+
+			
+			static_cast<int>(SocketFlags::SF_MSG_DONTWAIT);
+			static_cast<int>(SocketFlags::SF_MSG_WAITFORONE);
+			static_cast<int>(SocketFlags::SF_MSG_WAITALL);
+
+			static_cast<int>(SocketFlags::SF_MSG_NOSIGNAL);
+			
+		};
+
+
+		template <class NetToolsImpl, class Addr = NetAddr>
 		concept is_net_tools =
 			requires (NetToolsImpl t, NetProtocol net_proto, TransportProtocol t_proto, BaseTypes::UShort us, BaseTypes::UInt ui, BaseTypes::ULong ul, const QVPNSocketData & csd_r) {
+
+			typename NetToolsImpl::SocketFlags;
+
+			requires is_socket_flags<typename NetToolsImpl::SocketFlags>;
+			requires is_addr<Addr>;
 
 			typename NetToolsImpl::Socket;
 			typename NetToolsImpl::RawSocket;
 			typename NetToolsImpl::SocketFilter;
+			typename NetToolsImpl::NetRule;
+			typename NetToolsImpl::FilterEngine;
 
 			{ NetToolsImpl::create_socket(net_proto, t_proto) } -> std::same_as<typename NetToolsImpl::Socket>;
 			{ NetToolsImpl::create_raw_socket(net_proto, t_proto) } -> std::same_as<typename NetToolsImpl::RawSocket>;
 			{ NetToolsImpl::create_socket_filter(csd_r) } -> std::same_as<typename NetToolsImpl::SocketFilter>;
+			{ NetToolsImpl::create_net_rule() } -> is_net_rule;
+
+			{ NetToolsImpl::create_filter_engine() } -> is_filter_engine<typename NetToolsImpl::SocketFilter, typename NetToolsImpl::RawSocket, Addr>;
 
 			{ NetToolsImpl::hton(us) } -> std::same_as<BaseTypes::UShort>;
 			{ NetToolsImpl::hton(ui) } -> std::same_as<BaseTypes::UInt>;
@@ -1558,12 +1535,22 @@ namespace QVPN {
 
 		template <class PacketBuilderDataImpl>
 		concept PacketBuilderDataLike =
-			requires (PacketBuilderDataImpl p) {
+			requires (std::remove_cvref_t<PacketBuilderDataImpl> p, const std::remove_cvref_t<PacketBuilderDataImpl> cp, BaseTypes::UByte id, BaseTypes::UShort offset, BaseTypes::UShort orig_size) {
 
-				{ p.get_packet_id() } -> std::same_as<BaseTypes::UByte>;
-				{ p.get_offset() } -> std::same_as<BaseTypes::UShort>;
-				{ p.get_original_size() } -> std::same_as<BaseTypes::UShort>;
+				{ cp.get_packet_id() } -> std::same_as<BaseTypes::UByte>;
+				{ cp.get_offset() } -> std::same_as<BaseTypes::UShort>;
+				{ cp.get_original_size() } -> std::same_as<BaseTypes::UShort>;
 
+				
+				{ p.set_packet_id(id) } -> std::same_as<void>;
+				{ p.set_offset(offset) } -> std::same_as<void>;
+				{ p.set_original_size(orig_size) } -> std::same_as<void>;
+
+				{ p.add_offset(offset) } -> std::same_as<void>;
+				{ p.add_original_size(orig_size) } -> std::same_as<void>;
+
+				{ p.increase_offset_and_size(offset) } -> std::same_as<void>;
+				
 		};
 
 		template <class AdapterDriverImpl>
@@ -1999,7 +1986,6 @@ namespace QVPN {
 
 }
 
-// TODO: переделать на указания хеш функции, без std::hash
 // for server driver
 namespace std
 {

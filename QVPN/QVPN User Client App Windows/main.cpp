@@ -7,6 +7,7 @@
 #include <string>
 #include <cstring>
 #include <thread>
+#include <chrono>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -44,13 +45,13 @@ int main(int argc, char* argv[]) {
 
     EnableANSI();
 
-    std::string server_addr = "0.0.0.0";
-    int port = 8080;
+    std::string server_addr = "45.79.112.203";
+    int port = 4242;
     if (port <= 0 || port > 65535) {
         std::cerr << "Некорректный порт" << std::endl;
         return 1;
     }
-
+    using sys_clock = std::chrono::system_clock;
     while (true)
     {
         try {
@@ -104,24 +105,34 @@ int main(int argc, char* argv[]) {
 
             // 4. Цикл обмена
             std::string base_line = "test";
+            std::string acc_line = "START";
+            for (size_t i = 0; i < 400; i++)
+            {
+                acc_line.append(base_line);
+            }
             std::string line = "test";
             unsigned int num = 1;
+
             while (true) {
                 //            std::cout << "> ";
                 //            std::getline(std::cin, line);
-                line = base_line + std::to_string(num);
+                line = acc_line + std::to_string(num) + "END" + "\n";
+                std::cout << "Line size: " << line.size() << std::endl;
                 if (line.empty() || line == "exit" || line == "quit") {
                     std::cout << "Завершение работы." << std::endl;
                     break;
                 }
-
                 // Отправляем
+
+                auto send_time_raw = sys_clock::now();
+
                 int sent = ::send(sock, line.c_str(),
                     static_cast<int>(line.size()), 0);
                 if (sent == SOCKET_ERROR) {
                     std::cerr << "Ошибка send(): " << WSAGetLastError() << std::endl;
                     break;
                 }
+                std::cout << "Отправлено: " << sent << " байт" << std::endl;
                 num++;
                 // Принимаем эхо (ровно столько же байт, сколько отправили)
                 std::string response(line.size(), '\0');
@@ -129,7 +140,8 @@ int main(int argc, char* argv[]) {
                 while (total_received < sent) {
                     int received = ::recv(sock,
                         &response[total_received],
-                        sent - total_received, 0);
+                        sent - total_received, 0); 
+                    std::cout << "Принято за раз: " << received << std::endl;
                     if (received == 0) {
                         std::cerr << "Сервер закрыл соединение" << std::endl;
                         ::closesocket(sock);
@@ -142,9 +154,24 @@ int main(int argc, char* argv[]) {
                         break;
                     }
                     total_received += received;
+                    std::cout << "Принято всего: " << total_received << std::endl;
                 }
+                auto recv_time_raw = sys_clock::now();
+
+                // Compute RTT in different units
+                const auto rtt_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(recv_time_raw - send_time_raw);
+
+                const double rtt_us = rtt_ns.count() / 1000.0;
+                const double rtt_ms = rtt_ns.count() / 1'000'000.0;
 
                 std::cout << "< Эхо: " << response << std::endl;
+
+                std::cout << "[RTT: "
+                    << std::fixed << std::setprecision(3)
+                    << rtt_ms << " ms ("
+                    << std::setprecision(1) << rtt_us << " us, "
+                    << rtt_ns.count() << " ns)"
+                    << std::defaultfloat << "]" << std::endl;
             }
 
             ::closesocket(sock);

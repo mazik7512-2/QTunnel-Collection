@@ -201,39 +201,11 @@ void QVPN::Core::SplittedPacket::next_id()
 std::vector<UByte> QVPN::Core::SplittedPacket::get(size_t elem)
 {
     return data_.get_object_data(elem);
-    /*
-    auto [b, e] = separators_[elem];
-    auto full_size = data_.size();
-    std::vector<UByte> res{};
-    res.push_back(static_cast<UByte>(packet_id_));
-
-    res.push_back(static_cast<UByte>(b >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(b & 0xFF));
-
-    res.push_back(static_cast<UByte>(full_size >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(full_size & 0xFF));
-    std::copy(data_.begin() + b, data_.begin() + e, std::back_inserter(res));
-    return res;
-    */
 }
 
 std::vector<UByte> QVPN::Core::SplittedPacket::operator[](size_t elem)
 {
     return data_.get_object_data(elem);
-    /*
-    auto [b, e] = separators_[elem];
-    auto full_size = data_.size();
-    std::vector<UByte> res{};
-    res.push_back(static_cast<UByte>(packet_id_));
-
-    res.push_back(static_cast<UByte>(b >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(b & 0xFF));
-
-    res.push_back(static_cast<UByte>(full_size >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(full_size & 0xFF));
-    std::copy(data_.begin() + b, data_.begin() + e, std::back_inserter(res));
-    return res;
-    */
 }
 
 std::pair<QVPN::Core::PacketBuilderData, std::vector<UByte>> QVPN::Core::SplittedPacket::get_with_pb_data(size_t elem)
@@ -243,17 +215,6 @@ std::pair<QVPN::Core::PacketBuilderData, std::vector<UByte>> QVPN::Core::Splitte
     auto size = data_.get_full_size();
     PacketBuilderData pb_data(packet_id_, offset, size);
     return std::pair<PacketBuilderData, std::vector<UByte>>(pb_data, std::move(res));
-    /*
-    auto [b, e] = separators_[elem];
-    UShort offset = b;
-    auto size = data_.size();
-
-    std::vector<UByte> res{};
-    PacketBuilderData pb_data(packet_id_, offset, size);
-    std::copy(data_.begin() + b, data_.begin() + e, std::back_inserter(res));
-
-    return std::pair<PacketBuilderData, std::vector<UByte>>(pb_data, std::move(res));
-    */
 }
 
 std::tuple<QVPN::Core::PacketBuilderData, UByte*, UByte*> QVPN::Core::SplittedPacket::get_raw_with_pb_data(size_t elem)
@@ -263,28 +224,15 @@ std::tuple<QVPN::Core::PacketBuilderData, UByte*, UByte*> QVPN::Core::SplittedPa
     auto size = data_.get_full_size();
     PacketBuilderData pb_data(packet_id_, offset, size);
     return std::tuple<PacketBuilderData, UByte*, UByte*>(pb_data, b, e);
-    /*
-    auto [b, e] = separators_[elem];
-    UShort offset = b;
-    auto size = data_.size();
-    PacketBuilderData pb_data(packet_id_, offset, size);
-
-    return std::tuple<PacketBuilderData, UByte*, UByte*>(pb_data, data_.data() + b, data_.data() + e);
-    */
 }
 
 std::pair<UByte*, UByte*> QVPN::Core::SplittedPacket::get_raw_packet(size_t elem)
 {
     return data_.get_object(elem);
-    //auto [b, e] = separators_[elem];
-    //return std::pair<UByte*, UByte*>(data_.data() + b, data_.data() + e);
 }
 
 QVPN::Core::PacketBuilderData QVPN::Core::SplittedPacket::get_packet_builder_data(size_t elem)
 {
-    //auto [b, e] = separators_[elem];
-    //UShort offset = b;
-    //UShort size = data_.size();
     auto offset = data_.get_object_offset(elem);
     auto size = data_.get_full_size();
     return PacketBuilderData(packet_id_, offset, size);
@@ -293,26 +241,11 @@ QVPN::Core::PacketBuilderData QVPN::Core::SplittedPacket::get_packet_builder_dat
 std::pair<UByte*, UByte*> QVPN::Core::SplittedPacket::get_raw_packets_by_size(size_t size)
 {
     return data_.get_objects_by_size(size);
-    /*
-    auto last_iter = find_last_sep_by_size(size);
-
-    auto f_b = separators_[0].first;
-    auto l_e = separators_[last_iter].second;
-    return std::pair<UByte*, UByte*>(data_.data() + f_b, data_.data() + l_e);
-    */
 }
 
 void QVPN::Core::SplittedPacket::pop_packets_by_size(size_t size)
 {
     data_.pop_by_size(size);
-    /*
-    auto last_iter = find_last_sep_by_size(size);
-    
-    auto f_b = separators_[0].first;
-    auto l_e = separators_[last_iter].second;
-
-    separators_.erase(separators_.begin(), separators_.begin() + last_iter + 1);
-    */
 }
 
 size_t QVPN::Core::SplittedPacket::size() const
@@ -331,9 +264,6 @@ std::pair<QVPN::Core::SplittedPacket::DataIterator_t, QVPN::Core::SplittedPacket
 
 bool QVPN::Core::PacketBuilder::is_full() const
 {
-    using QVPN::Core::Tools::gLogger;
-
-    gLogger.info("packet build - fact_size: {}, orig_size: {}", fact_size_, original_size_);
     if (fact_size_ == original_size_)
         return true;
     return false;
@@ -360,70 +290,36 @@ std::string QVPN::Core::PacketBuilder::build_info() const
 
 bool QVPN::Core::QVPNPacketManager::have_full_packets()
 {
-    using QVPN::Core::Tools::gLogger;
-    for (auto& it : packets_)
-    {
-        gLogger.info("Packet builder info: [p_id: {}, {}]", it.first, it.second.build_info());
-        if (it.second.is_full())
-        {
-            cache_.cached_full_packet = &it;
-            cache_.cached = true;
-            return true;
-        }
-    }
-    return false;
+    return full_packets_id_.size() > 0 ? true : false;
 }
 
 QVPN::Core::PacketBuilder QVPN::Core::QVPNPacketManager::get_and_pop_packet()
 {
-    PacketBuilder packet{};
-    if (cache_.cached)
-    {
-        packet = std::move(cache_.cached_full_packet->second);
-        pop_last_packet();
-    }
-    else
-    {
-        for (auto& it : packets_)
-        {
-            if (it.second.is_full())
-            {
-                packet = std::move(it.second);
-                packets_.erase(it.first);
-                break;
-            }
-        }
-    }
+    auto iter = full_packets_id_.front();
+    PacketBuilder packet(packets_[iter]);
+    pop_first_packet();
     return packet;
 }
 
 std::pair<UByte*, UByte*> QVPN::Core::QVPNPacketManager::get_raw_packet()
 {
-    PacketBuilder* packet{};
-    if (cache_.cached)
-    {
-        packet = &cache_.cached_full_packet->second;
-    }
-    else
-    {
-        for (auto& it : packets_)
-        {
-            if (it.second.is_full())
-            {
-                packet = &it.second;
-            }
-        }
-    }
+    auto iter = full_packets_id_.front();
+    PacketBuilder* packet = &packets_[iter];
     return packet->get_raw_data();
 }
 
 void QVPN::Core::QVPNPacketManager::pop_last_packet()
 {
-    if (!cache_.cached)
-        return;
-    packets_.erase(cache_.cached_full_packet->first);
-    cache_.cached = false;
-    cache_.cached_full_packet = nullptr;
+    auto iter = full_packets_id_.back();
+    full_packets_id_.pop_back();
+    packets_.erase(iter);
+}
+
+void QVPN::Core::QVPNPacketManager::pop_first_packet()
+{
+    auto iter = full_packets_id_.front();
+    full_packets_id_.erase(full_packets_id_.begin());
+    packets_.erase(iter);
 }
 
 void QVPN::Core::QVPNPacketManager::set_data_max_size(UInt size)
@@ -456,39 +352,11 @@ void QVPN::Core::SplittedPacketView::next_id()
 std::vector<UByte> QVPN::Core::SplittedPacketView::get(size_t elem)
 {
     return data_.get_object_data(elem);
-    /*
-    auto [b, e] = separators_[elem];
-    auto full_size = data_size_;
-    std::vector<UByte> res{};
-    res.push_back(static_cast<UByte>(packet_id_));
-
-    res.push_back(static_cast<UByte>(b >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(b & 0xFF));
-
-    res.push_back(static_cast<UByte>(full_size >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(full_size & 0xFF));
-    std::copy(data_ + b, data_ + e, std::back_inserter(res));
-    return res;
-    */
 }
 
 std::vector<UByte> QVPN::Core::SplittedPacketView::operator[](size_t elem)
 {
     return data_.get_object_data(elem);
-    /*
-    auto [b, e] = separators_[elem];
-    auto full_size = data_size_;
-    std::vector<UByte> res{};
-    res.push_back(static_cast<UByte>(packet_id_));
-
-    res.push_back(static_cast<UByte>(b >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(b & 0xFF));
-
-    res.push_back(static_cast<UByte>(full_size >> 8 & 0xFF));
-    res.push_back(static_cast<UByte>(full_size & 0xFF));
-    std::copy(data_ + b, data_ + e, std::back_inserter(res));
-    return res;
-    */
 }
 
 std::pair<QVPN::Core::PacketBuilderData, std::vector<UByte>> QVPN::Core::SplittedPacketView::get_with_pb_data(size_t elem)
@@ -500,17 +368,6 @@ std::pair<QVPN::Core::PacketBuilderData, std::vector<UByte>> QVPN::Core::Splitte
     PacketBuilderData pb_data(packet_id_, offset, size);
 
     return std::pair<PacketBuilderData, std::vector<UByte>>(pb_data, std::move(res));
-    /*
-    auto [b, e] = separators_[elem];
-    UShort offset = b;
-    auto size = data_size_;
-
-    std::vector<UByte> res{};
-    PacketBuilderData pb_data(packet_id_, offset, size);
-    std::copy(data_ + b, data_ + e, std::back_inserter(res));
-
-    return std::pair<PacketBuilderData, std::vector<UByte>>(pb_data, std::move(res));
-    */
 }
 
 std::tuple<QVPN::Core::PacketBuilderData, UByte*, UByte*> QVPN::Core::SplittedPacketView::get_raw_with_pb_data(size_t elem)
@@ -522,21 +379,11 @@ std::tuple<QVPN::Core::PacketBuilderData, UByte*, UByte*> QVPN::Core::SplittedPa
     PacketBuilderData pb_data(packet_id_, offset, size);
 
     return std::tuple<PacketBuilderData, UByte*, UByte*>(pb_data, b, e);
-    /*
-    auto [b, e] = separators_[elem];
-    UShort offset = b;
-    auto size = data_size_;
-
-    PacketBuilderData pb_data(packet_id_, offset, size);
-    return std::tuple<PacketBuilderData, UByte*, UByte*>(pb_data, data_ + b, data_ + e);
-    */
 }
 
 std::pair<UByte*, UByte*> QVPN::Core::SplittedPacketView::get_raw_packet(size_t elem)
 {
     return data_.get_object(elem);
-    //auto [b, e] = separators_[elem];
-    //return std::pair<UByte*, UByte*>(b, e);
 }
 
 QVPN::Core::PacketBuilderData QVPN::Core::SplittedPacketView::get_packet_builder_data(size_t elem)
@@ -549,27 +396,11 @@ QVPN::Core::PacketBuilderData QVPN::Core::SplittedPacketView::get_packet_builder
 std::pair<UByte*, UByte*> QVPN::Core::SplittedPacketView::get_raw_packets_by_size(size_t size)
 {
     return data_.get_objects_by_size(size);
-    /*
-    auto last_iter = find_last_sep_by_size(size);
-
-    auto f_b = separators_[0].first;
-    auto l_e = separators_[last_iter].second;
-
-    return std::pair<UByte*, UByte*>(data_ + f_b, data_ + l_e);
-    */
 }
 
 void QVPN::Core::SplittedPacketView::pop_packets_by_size(size_t size)
 {
     data_.pop_by_size(size);
-    /*
-    auto last_iter = find_last_sep_by_size(size);
-
-    auto f_b = separators_[0].first;
-    auto l_e = separators_[last_iter].second;
-
-    separators_.erase(separators_.begin(), separators_.begin() + last_iter + 1);
-    */
 }
 
 size_t QVPN::Core::SplittedPacketView::size() const
@@ -677,9 +508,25 @@ void QVPN::Core::PacketBuilderData::set_offset(UShort offset)
     offset_ = offset;
 }
 
+void QVPN::Core::PacketBuilderData::add_offset(UShort offset)
+{
+    offset_ += offset;
+}
+
 void QVPN::Core::PacketBuilderData::set_original_size(UShort size)
 {
     original_size_ = size;
+}
+
+void QVPN::Core::PacketBuilderData::add_original_size(UShort size)
+{
+    original_size_ += size;
+}
+
+void QVPN::Core::PacketBuilderData::increase_offset_and_size(UShort value)
+{
+    offset_ += value;
+    original_size_ += value;
 }
 
 UByte QVPN::Core::PacketBuilderData::get_packet_id() const

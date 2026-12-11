@@ -42,6 +42,16 @@
           "name": "QVPN_BUILD_TEST_ENVIROMENT",
           "value": "True",
           "type": "BOOL"
+        },
+        {
+          "name": "CMAKE_C_FLAGS",
+          "value": "-g",
+          "type": "STRING"
+        },
+        {
+          "name": "CMAKE_CXX_FLAGS",
+          "value": "-g",
+          "type": "STRING"
         }
       ],
       "intelliSenseMode": "linux-gcc-x64"

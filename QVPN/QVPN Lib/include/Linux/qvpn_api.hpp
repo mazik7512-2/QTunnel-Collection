@@ -3,12 +3,14 @@
 #include <qvpn_lib.hpp>
 #include <qvpn_net_tools.hpp>
 #include <qvpn_driver.hpp>
-#include <qvpn_tools.hpp>
+#include <linux_general.hpp>
 
 namespace QVPN
 {
 
-	using QVPNLogger = QVPN::Core::Tools::QVPNLogger<QVPN::Core::QVPNPlatform::LINUX>;
+	using NoNLogger = QVPN::Core::Tools::QVPNLogger<QVPN::Core::QVPNPlatform::LINUX, QVPN::Core::LoggerVerboseLevel::SILENCE>;
+	using ImportantLogger = QVPN::Core::Tools::QVPNLogger< QVPN::Core::QVPNPlatform::LINUX, QVPN::Core::LoggerVerboseLevel::IMPORTANT>;
+	using QVPNLogger = QVPN::Core::Tools::QVPNLogger< QVPN::Core::QVPNPlatform::LINUX, QVPN::Core::LoggerVerboseLevel::ALL>;
 
 	namespace details
 	{
@@ -16,14 +18,9 @@ namespace QVPN
 		using QVPNNetTools = QVPN::NetTools::QVPNNetTools;
 
 		template <QVPN::Core::is_database_adapter Database, QVPN::Core::is_statistic_adapter Stats>
-		using QVPNServerDriver = QVPN::Core::QVPNServerDriver<QVPN::Core::BaseTypes::UByte*, QVPN::Core::NetAddr, QVPNNetTools, Database, Stats, QVPNLogger, QVPN::Core::QVPNServerWorkMode::SERVER_VPN>;
+		using QVPNServerDriver = QVPN::Core::QVPNServerDriver<QVPN::Core::BaseTypes::UByte*, QVPN::Core::NetAddr, QVPNNetTools, Database, Stats, ImportantLogger, QVPN::Core::QVPNServerWorkMode::SERVER_VPN>;
 	}
 
-	/*
-	using QVPNClientSettings = QVPN::Core::QVPNClientSettings;
-	using QVPNClientDriver = QVPN::WinDivertExt::QVPNClientNetDriver<QVPNLogger>;
-	using QVPNClient = QVPN::Core::VPNClient<QVPN::WinTunExt::WinTunDriver, QVPNClientDriver>;
-	*/
 	using QVPNLayersStrategy = QVPN::Core::DefaultLayersStrategy<QVPN::Core::BaseTypes::UByte*, QVPN::Core::NetAddr>;
 	
 	using QVPNServerSettings = QVPN::Core::QVPNServerSettings;

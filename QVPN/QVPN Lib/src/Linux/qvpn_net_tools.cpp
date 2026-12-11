@@ -1,5 +1,7 @@
 #include <qvpn_net_tools.hpp>
 #include <endian.h>
+#include <fstream>
+#include <bpf/bpf.h>
 
 
 
@@ -35,6 +37,11 @@ QVPN::NetTools::QVPNNetTools::Socket QVPN::NetTools::QVPNNetTools::create_socket
 	return sock;
 }
 
+QVPN::NetTools::eBPFEngine QVPN::NetTools::QVPNNetTools::create_filter_engine()
+{
+	return eBPFEngine();
+}
+
 QVPN::NetTools::QVPNNetTools::SocketFilter QVPN::NetTools::QVPNNetTools::create_socket_filter(const QVPN::Core::QVPNSocketData& s_data)
 {
 	return SocketFilter(s_data);
@@ -43,6 +50,11 @@ QVPN::NetTools::QVPNNetTools::SocketFilter QVPN::NetTools::QVPNNetTools::create_
 QVPN::NetTools::QVPNNetTools::SocketFilter QVPN::NetTools::QVPNNetTools::create_socket_filter(const QVPN::Core::QVPNServerSocketData& s_data)
 {
 	return SocketFilter(s_data);
+}
+
+QVPN::NetTools::QVPNNetTools::NetRule QVPN::NetTools::QVPNNetTools::create_net_rule()
+{
+	return NetRule();
 }
 
 UShort QVPN::NetTools::QVPNNetTools::hton(UShort num)
@@ -78,7 +90,7 @@ ULong QVPN::NetTools::QVPNNetTools::ntoh(ULong num)
 // QVPN Socket
 
 QVPN::NetTools::QVPN_Socket::QVPN_Socket()
-	: socket_(NULL)
+	: socket_(-1)
 {}
 
 QVPN::NetTools::QVPN_Socket::QVPN_Socket(int sock_family, int sock_type, int sock_proto)
@@ -268,6 +280,21 @@ QVPN::Core::SocketRepairStatus QVPN::NetTools::QVPN_Socket::append_socket_to_con
 	}
 }
 
+SOCKET QVPN::NetTools::QVPN_Socket::get_socket_handle() const
+{
+	return socket_;
+}
+
+ULong QVPN::NetTools::QVPN_Socket::get_socket_cookie() const
+{
+	ULong cookie = 0;
+	socklen_t len = sizeof(cookie);
+	if (getsockopt(socket_, SOL_SOCKET, SO_COOKIE, &cookie, &len) < 0) {
+		return 0;
+	}
+	return cookie;
+}
+
 
 // QVPN Meta Socket Data
 
@@ -302,7 +329,7 @@ QVPN::NetTools::QVPNMetaSocketData::SockParam QVPN::NetTools::QVPNMetaSocketData
 
 
 QVPN::NetTools::QVPN_RawSocket::QVPN_RawSocket()
-	: socket_(NULL)
+	: socket_(-1)
 {}
 
 QVPN::NetTools::QVPN_RawSocket::QVPN_RawSocket(int sock_family, int sock_type, int sock_proto)
@@ -687,13 +714,178 @@ void QVPN::NetTools::QVPN_RawSocket::close_socket() const
 	close(socket_);
 }
 
-void QVPN::NetTools::QVPN_RawSocket::filter(QVPN_SocketFilter& filter)
+QVPN::NetTools::QVPN_RawSocket::SocketHandle QVPN::NetTools::QVPN_RawSocket::get_socket_handle() const
 {
-	auto prog_fd = details::socket_filter_wrapper(filter);
-
-	if (setsockopt(socket_, SOL_SOCKET, SO_ATTACH_BPF, &prog_fd, sizeof(prog_fd)) < 0)
-	{
-		perror("Error attach filter to socket");
-	}
+	return socket_;
 }
 
+ULong QVPN::NetTools::QVPN_RawSocket::get_socket_cookie() const
+{
+	ULong cookie = 0;
+	socklen_t len = sizeof(cookie);
+	if (getsockopt(socket_, SOL_SOCKET, SO_COOKIE, &cookie, &len) < 0) {
+		return 0;
+	}
+	return cookie;
+}
+
+const QVPN::Core::LoadResult QVPN::NetTools::LinuxStaticEvents::load_bpf_programm_to_mem(std::string_view bpf_prog)
+{
+
+	std::ifstream file(bpf_prog.data(), std::ios::binary | std::ios::ate);
+	if (!file)
+	{
+		std::string_view err = "Linux static event: Cannot open file";
+		perror(err.data());
+		return LoadResult{ false, err };
+	}
+
+	std::streamsize size = file.tellg();
+	if (size <= 0)
+	{
+		std::string_view err = "Linux static event: Empty or invalid file";
+		perror(err.data());
+		return LoadResult{ false, err };
+	}
+
+	file.seekg(0, std::ios::beg);
+
+	std::vector<UByte> data(static_cast<size_t>(size));
+	file.read(reinterpret_cast<char*>(data.data()), size);
+	return LoadResult{ true, "", std::move(data)}; // mb better without std::move??? need to test
+}
+
+
+QVPN::NetTools::eBPFEngine::eBPFEngine(const eBPFEngine& other)
+{
+	obj_ = other.obj_;
+	prog_ = other.prog_;
+	filter_map_ = other.filter_map_;
+	prog_fd_ = other.prog_fd_;
+	filter_map_fd_ = other.filter_map_fd_;
+}
+
+QVPN::NetTools::eBPFEngine::eBPFEngine(eBPFEngine && other) noexcept
+{
+	obj_ = std::move(other.obj_);
+	prog_ = std::move(other.prog_);
+	filter_map_ = std::move(other.filter_map_);
+	prog_fd_ = std::move(other.prog_fd_);
+	filter_map_fd_ = std::move(other.filter_map_fd_);
+}
+
+QVPN::NetTools::eBPFEngine& QVPN::NetTools::eBPFEngine::operator=(const eBPFEngine& other)
+{
+	obj_ = other.obj_;
+	prog_ = other.prog_;
+	filter_map_ = other.filter_map_;
+	prog_fd_ = other.prog_fd_;
+	filter_map_fd_ = other.filter_map_fd_;
+	return *this;
+}
+
+QVPN::NetTools::eBPFEngine& QVPN::NetTools::eBPFEngine::operator=(eBPFEngine&& other) noexcept
+{
+	obj_ = std::move(other.obj_);
+	prog_ = std::move(other.prog_);
+	filter_map_ = std::move(other.filter_map_);
+	prog_fd_ = std::move(other.prog_fd_);
+	filter_map_fd_ = std::move(other.filter_map_fd_);
+	return *this;
+}
+
+bool QVPN::NetTools::eBPFEngine::init()
+{
+	
+	int err;
+	obj_ = bpf_object__open_mem(bpf_prog_mem.data.data(), bpf_prog_mem.data.size(), NULL);
+	if (!obj_)
+	{
+		err = -errno;
+		char err_buf[256];
+		libbpf_strerror(err, err_buf, sizeof(err_buf));
+		printf("Cannot load file from mem: %s (errno: %d)\n", err_buf, errno);
+		return false;
+	}
+
+	err = bpf_object__load(obj_);
+	if (err)
+	{
+		bpf_object__close(obj_);
+		printf("Cannot load obj %d\n", err);
+		return false;
+	}
+
+	prog_ = bpf_object__find_program_by_name(obj_, "filter_by_addr_port");
+	if (!prog_)
+	{
+		bpf_object__close(obj_);
+		printf("Cannot find program\n");
+		return false;
+	}
+
+	prog_fd_ = bpf_program__fd(prog_);
+
+	filter_map_ = bpf_object__find_map_by_name(obj_, "filter_map");
+	if (!filter_map_)
+	{
+		bpf_object__close(obj_);
+		printf("Cannot find map\n");
+		return false;
+	}
+	printf("eBPFEngine succesfully init.\n");
+
+	filter_map_fd_ = bpf_map__fd(filter_map_);
+
+	return true;
+}
+
+bool QVPN::NetTools::eBPFEngine::set_filter(QVPN_SocketFilter& f, QVPN_RawSocket& raw_socket)
+{
+	if (!filter_map_)
+	{
+		printf("MAP NOT LOADED\n");
+		return false;
+	}
+
+	int err;
+
+	auto& filter = f.get_filters();
+	bool allow = true;
+
+	auto cookie = raw_socket.get_socket_cookie();
+	err = bpf_map__update_elem(filter_map_, &cookie, sizeof(cookie), &filter, sizeof(filter), BPF_ANY);
+	if (err)
+	{
+		fprintf(stderr, "Error updating/adding to map: %d (%s)\n", err, strerror(-err));
+		return false;
+	}
+
+	if (prog_fd_ < 0 || setsockopt(raw_socket.get_socket_handle(), SOL_SOCKET, SO_ATTACH_BPF, &prog_fd_, sizeof(prog_fd_)) < 0)
+	{
+		perror("Error attach filter to socket");
+		return false;
+	}
+
+	return true;
+}
+
+bool QVPN::NetTools::eBPFEngine::delete_filter(QVPN_RawSocket& raw_socket)
+{
+	auto socket = raw_socket.get_socket_handle();
+	int dummy_arg = 0;
+	if (setsockopt(socket, SOL_SOCKET, SO_DETACH_BPF, &dummy_arg, sizeof(dummy_arg)) < 0) {
+		perror("setsockopt SO_DETACH_BPF");
+		return false;
+	}
+
+	auto cookie = raw_socket.get_socket_cookie();
+	int err = bpf_map__delete_elem(filter_map_, &cookie, sizeof(cookie), 0);
+	return err;
+}
+
+bool QVPN::NetTools::eBPFEngine::close()
+{
+	bpf_object__close(obj_);
+	return true;
+}

@@ -1032,12 +1032,12 @@ QVPN::Core::DataStructures::DataPacketLittleEndian::ViewType QVPN::Core::DataStr
 
 std::string QVPN::Core::DataStructures::DataPacketLittleEndian::to_data_friendly_view() const
 {
-	constexpr size_t str_max_size = 20;
-	auto str_size = std::min(str_max_size, data_.size());
-	std::string data_view{ data_.begin(), data_.begin() + str_size };
+	constexpr size_t str_max_size = 2000;
+	//auto str_size = std::min(str_max_size, data_.size());
+	//std::string data_view{ data_.begin(), data_.begin() + str_size };
 	std::stringstream ss{};
 	ss << "Data size: " << data_.size() << " bytes" << std::endl;
-	ss << "Data: " << data_view << std::endl;
+	//ss << "Data: " << data_view << std::endl;
 	auto str = ss.str();
 	return str;
 }
@@ -2062,12 +2062,12 @@ QVPN::Core::DataStructures::DataPacketView::ViewType QVPN::Core::DataStructures:
 
 std::string QVPN::Core::DataStructures::DataPacketView::to_data_friendly_view() const
 {
-	constexpr size_t str_max_size = 20;
-	auto str_size = std::min(str_max_size, static_cast<size_t>(data_size_));
-	std::string data_view{ data_, data_ + str_size };
+	constexpr size_t str_max_size = 2000;
+	//auto str_size = std::min(str_max_size, static_cast<size_t>(data_size_));
+	//std::string data_view{ data_, data_ + str_size };
 	std::stringstream ss{};
 	ss << "Data size: " << data_size_ << " bytes" << std::endl;
-	ss << "Data: " << data_view << std::endl;
+	//ss << "Data: " << data_view << std::endl;
 	auto str = ss.str();
 	return str;
 }
@@ -4010,8 +4010,6 @@ QVPN::Core::ProtoTemplateParseResult QVPN::Core::DataStructures::TLS13_RecordLit
 		signal = BytesParseSignal::BP_NOT_FULL_OBJECT;
 	else
 		signal = BytesParseSignal::BP_FULL_OBJECT_AND_TAIL;
-
-	std::cout << "(bytes parse) Length: " << length << " real_size: " << real_size << " bp signal: " << static_cast<int>(signal) << " pb_id: " << static_cast<int>(begin[5]) << std::endl;
 
 	return ProtoTemplateParseResult{ begin, begin + length, signal, begin + real_size };
 }

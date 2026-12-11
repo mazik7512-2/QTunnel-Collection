@@ -31,11 +31,15 @@ namespace QVPN {
 
 		public:
 
-			using Convertable_to = std::string_view;
-			using Convertable_from = std::string_view;
+			using Convertable_to_view = std::string_view;
+			using Convertable_from_view = std::string_view;
+
+			using Convertable_to_object = std::string;
+			using Convertable_from_object = std::string;
 
 			WinDivertTrafficFilterType();
-			WinDivertTrafficFilterType(Convertable_from filter);
+			WinDivertTrafficFilterType(Convertable_from_object filter);
+			WinDivertTrafficFilterType(Convertable_from_view filter);
 			
 			WinDivertTrafficFilterType(const WinDivertTrafficFilterType& filter);
 			WinDivertTrafficFilterType(WinDivertTrafficFilterType&& filter) noexcept;
@@ -47,7 +51,8 @@ namespace QVPN {
 			WinDivertTrafficFilterType& operator||(const WinDivertTrafficFilterType& t);
 			WinDivertTrafficFilterType& operator!();
 			
-			operator Convertable_to() const;
+			operator Convertable_to_object() const;
+			operator Convertable_to_view() const;
 
 		};
 
@@ -61,27 +66,27 @@ namespace QVPN {
 
 			Filter_t ipv4() const noexcept
 			{
-				return Filter_t("ip");
+				return Filter_t(std::string_view("ip"));
 			}
 
 			Filter_t ipv6() const noexcept
 			{
-				return Filter_t("ipv6");
+				return Filter_t(std::string_view("ipv6"));
 			}
 
 			Filter_t tcp() const noexcept
 			{
-				return Filter_t("tcp");
+				return Filter_t(std::string_view("tcp"));
 			}
 
 			Filter_t udp() const noexcept
 			{
-				return Filter_t("udp");
+				return Filter_t(std::string_view("udp"));
 			}
 
 			Filter_t source(const QVPN::Core::IPv4Address& addr) const noexcept
 			{
-				return Filter_t("ip.SrcAddr = " + addr.to_string());
+				return Filter_t(std::string("ip.SrcAddr = " + addr.to_string()));
 			}
 
 			Filter_t source(const QVPN::Core::NetAddr& addr) const noexcept
@@ -89,18 +94,18 @@ namespace QVPN {
 				switch (addr.get_addr_family())
 				{
 				case QVPN::Core::IPv4:
-					return Filter_t("ip.SrcAddr = " + addr.to_string());
+					return Filter_t(std::string("ip.SrcAddr = " + addr.to_string()));
 				case QVPN::Core::IPv6:
-					return Filter_t("ip6.SrcAddr = " + addr.to_string());
+					return Filter_t(std::string("ip6.SrcAddr = " + addr.to_string()));
 				default:
-					return Filter_t("Address type not supported");
+					return Filter_t(std::string_view("Address type not supported"));
 				}
 				
 			}
 
 			Filter_t dest(const QVPN::Core::IPv4Address& addr) const noexcept
 			{
-				return Filter_t("ip.DstAddr = " + addr.to_string());
+				return Filter_t(std::string("ip.DstAddr = " + addr.to_string()));
 			}
 
 			Filter_t dest(const QVPN::Core::NetAddr& addr) const noexcept
@@ -108,67 +113,74 @@ namespace QVPN {
 				switch (addr.get_addr_family())
 				{
 				case QVPN::Core::IPv4:
-					return Filter_t("ip.DstAddr = " + addr.to_string());
+					return Filter_t(std::string("ip.DstAddr = " + addr.to_string()));
 				case QVPN::Core::IPv6:
-					return Filter_t("ip6.DstAddr = " + addr.to_string());
+					return Filter_t(std::string("ip6.DstAddr = " + addr.to_string()));
 				default:
-					return Filter_t("Address type not supported");
+					return Filter_t(std::string_view("Address type not supported"));
 				}
 			}
 
 			Filter_t src_port(unsigned int port) const noexcept
 			{
-				return Filter_t("tcp.SrcPort = " + std::to_string(port) + " || udp.SrcPort = " + std::to_string(port));
+				return Filter_t(std::string("tcp.SrcPort = " + std::to_string(port) + " || udp.SrcPort = " + std::to_string(port)));
 			}
 
 			Filter_t dst_port(unsigned int port) const noexcept
 			{
-				return Filter_t("tcp.DstPort = " + std::to_string(port) + " || udp.DstPort = " + std::to_string(port));
+				return Filter_t(std::string("tcp.DstPort = " + std::to_string(port) + " || udp.DstPort = " + std::to_string(port)));
 			}
 
 			Filter_t tcp_src_port(unsigned int port) const noexcept
 			{
-				return Filter_t("tcp.SrcPort = " + std::to_string(port));
+				return Filter_t(std::string("tcp.SrcPort = " + std::to_string(port)));
 			}
 
 			Filter_t tcp_dst_port(unsigned int port) const noexcept
 			{
-				return Filter_t("tcp.DstPort = " + std::to_string(port));
+				return Filter_t(std::string("tcp.DstPort = " + std::to_string(port)));
 			}
 
 			Filter_t udp_src_port(unsigned int port) const noexcept
 			{
-				return Filter_t("udp.SrcPort = " + std::to_string(port));
+				return Filter_t(std::string("udp.SrcPort = " + std::to_string(port)));
 			}
 
 			Filter_t udp_dst_port(unsigned int port) const noexcept
 			{
-				return Filter_t("udp.DstPort = " + std::to_string(port));
+				return Filter_t(std::string("udp.DstPort = " + std::to_string(port)));
 			}
 
 			Filter_t custom_protocol(unsigned int protocol) const noexcept
 			{
-				return Filter_t("protocol = " + std::to_string(protocol));
+				return Filter_t(std::string("protocol = " + std::to_string(protocol)));
 			}
 
 			Filter_t outgoing_traffic() const noexcept
 			{
-				return Filter_t("outbound");
+				return Filter_t(std::string_view("outbound"));
 			}
 
 			Filter_t incoming_traffic() const noexcept
 			{
-				return Filter_t("inbound");
+				return Filter_t(std::string_view("inbound"));
 			}
 
 			Filter_t local_traffic() const noexcept
 			{
-				return Filter_t("loopback");
+				return Filter_t(std::string_view("loopback"));
 			}
 			
 			Filter_t injected() const noexcept
 			{
-				return Filter_t("impostor");
+				return Filter_t(std::string_view("impostor"));
+			}
+
+			Filter_t expr(Filter_t& filter) const noexcept
+			{
+				std::stringstream ss{};
+				ss << "(" << static_cast<std::string_view>(filter) << ")";
+				return Filter_t(ss.view());
 			}
 
 		};
@@ -211,6 +223,8 @@ namespace QVPN {
 			bool vpn_connected_ = false;
 
 			QVPN::Core::Tools::QVPNSpeedMeter speed_meter_{};
+
+			using TLSRecord = QVPN::Core::DataStructures::TLS13_RecordLittleEndian;
 
 		private:
 
@@ -282,7 +296,7 @@ namespace QVPN {
 
 			void calculate_outgoing_filters()
 			{
-				Filter_t temp("");
+				Filter_t temp(std::string_view(""));
 				for (auto& filter : filters_out_)
 				{
 					temp = temp && filter;
@@ -294,13 +308,12 @@ namespace QVPN {
 			{
 				filters_out_.push_back(!Filter::source(driver_.get_vpn_address())); //for localhost server
 				//filters_out_.push_back(!Filter::dest(driver_.get_vpn_address())); // for client outgoing traffic
+				filters_out_.push_back(Filter::expr(!Filter::dest(driver_.get_vpn_address()) && !Filter::tcp_dst_port(driver_.get_vpn_port())));
 				filters_out_.push_back(Filter::outgoing_traffic());
 				filters_out_.push_back(!Filter::tcp_dst_port(22)); // not ssh
 				filters_out_.push_back(!Filter::local_traffic());
 				filters_out_.push_back(!Filter::injected());
 
-				filters_out_.push_back(Filter::dest(Addr("0.0.0.0")));
-				filters_out_.push_back(Filter::tcp_dst_port(8080));
 			}
 
 			void start_capture_outgoing_traffic_(const QVPN::Core::IPv4Address& adapter_addr)
@@ -323,16 +336,6 @@ namespace QVPN {
 
 			void outgoing_capture_loop(const QVPN::Core::IPv4Address& adapter_addr)
 			{
-				/*
-				WINDIVERT_ADDRESS addr;
-				UINT8 packet[MAXBUF];
-				UINT packet_len;
-				PWINDIVERT_IPHDR ip_header;
-				PWINDIVERT_TCPHDR tcp_header;
-				PVOID payload;
-				UINT payload_len;
-				*/
-
 				constexpr UInt BATCH_SIZE = 3;                    // Максимум пакетов за один приём
 				constexpr size_t MAX_PKT_LEN = 65536;                 // Максимальная длина одного пакета
 				constexpr size_t BUF_LEN = BATCH_SIZE * MAX_PKT_LEN; // Общий размер буфера
@@ -388,43 +391,17 @@ namespace QVPN {
 						auto ip_dest = std::visit([](auto& p) { return p.get_dst_addr(); }, package);
 						auto port_dst = std::visit([](auto& p) { return p.get_dst_port(); }, package);
 
-						auto qtunnel_proto_data = std::visit([](auto& p) {return p.collect_proto_data(); }, package);
+						auto qtunnel_proto_data = std::visit([](auto& p) { return p.collect_proto_data(); }, package);
 
 						QVPN::Core::DataStructures::QTunnelProxy<Addr> proxy_data(ver, transport_proto, ip_src, port_src, ip_dest, port_dst, std::move(qtunnel_proto_data));
 						auto [data_b, data_e] = std::visit([](auto& p) { return p.get_payload(); }, package);
-						std::visit([](auto& p) {std::cout << "outgoing capture" << std::endl << p.to_packet_friendly_view() << std::endl; }, package);
+						auto data_size = std::distance(data_b, data_e);
+						//std::visit([](auto& p) {std::cout << "outgoing capture" << std::endl << p.to_packet_friendly_view() << std::endl; }, package);
 						res_packets.emplace_back(proxy_data, data_b, data_e);
 						speed_meter_.add_send_size(std::distance(data_b, data_e));
 						logger_.info("Send speed. Avg Speed = {}.", speed_meter_.get_average_send_speed()); // TODO: разобраться со спидометром
 					}
 					driver_.encode_and_send(res_packets.data(), res_packets.data() + res_packets.size());
-
-					/*
-					if (!WinDivertRecv(out_hDivert_, packet, sizeof(packet), &packet_len, &addr))
-					{
-						logger_.fail("Failed to read packet. Error #{}", GetLastError());
-						continue;
-					}
-					addr.Impostor = true;
-
-					auto package = pp.pre_parse(packet, packet + packet_len);
-
-					auto ver = std::visit([](auto& p) { return p.get_protocol_version(); }, package);
-					auto transport_proto = std::visit([](auto& p) { return p.get_transport_protocol(); }, package);
-					auto ip_src = std::visit([](auto& p) { return p.get_src_addr(); }, package);
-					auto port_src = std::visit([](auto& p) { return p.get_src_port(); }, package);
-					auto ip_dest = std::visit([](auto& p) { return p.get_dst_addr(); }, package);
-					auto port_dst = std::visit([](auto& p) { return p.get_dst_port(); }, package);
-
-					auto qtunnel_proto_data = std::visit([](auto& p) {return p.collect_proto_data(); }, package);
-
-					QVPN::Core::DataStructures::QTunnelProxy<Addr> proxy_data(ver, transport_proto, ip_src, port_src, ip_dest, port_dst, std::move(qtunnel_proto_data));
-					auto [data_b, data_e] = std::visit([](auto& p) { return p.get_payload(); }, package);
-					std::visit([](auto& p) {std::cout << "outgoing capture" << std::endl << p.to_packet_friendly_view() << std::endl; }, package);
-					driver_.encode_and_send(proxy_data, data_b, data_e);
-					speed_meter_.add_send_size(std::distance(data_b, data_e));
-					logger_.info("Send speed. Avg Speed = {}.", speed_meter_.get_average_send_speed()); // TODO: разобраться со спидометром
-					*/
 				}
 			}
 
@@ -436,7 +413,7 @@ namespace QVPN {
 
 			void calculate_incoming_filters()
 			{
-				Filter_t temp("");
+				Filter_t temp(std::string_view(""));
 				for (auto& filter : filters_in_)
 				{
 					temp = temp && filter;
@@ -451,8 +428,6 @@ namespace QVPN {
 				filters_in_.push_back(!Filter::tcp_src_port(22)); // not ssh
 				filters_in_.push_back(!Filter::local_traffic());
 				filters_in_.push_back(!Filter::injected());
-
-				filters_in_.push_back(Filter::source(Addr("0.0.0.0")));
 			}
 
 			void start_capture_incoming_traffic_(const QVPN::Core::IPv4Address& adapter_addr)
@@ -496,81 +471,66 @@ namespace QVPN {
 					size_t packets_counter = 0;
 
 					// flags должен быть 0, overlapped = NULL — синхронный режим
+					// dummy WinDivertRecvEx to fill addr
 					if (!WinDivertRecvEx(in_hDivert_, packetBuffer_.data(), BUF_LEN, &readLen,
 						0, addr, &addrLen, NULL)) {
 						std::cerr << "RecvEx failed: " << GetLastError() << "\n";
 						continue;
 					}
-
+					
 					// addrLen — это РАЗМЕР В БАЙТАХ, количество пакетов = addrLen / sizeof(WINDIVERT_ADDRESS)
 					UInt numPackets = addrLen / sizeof(WINDIVERT_ADDRESS);
 					std::cout << "Received " << static_cast<UInt>(numPackets) << " packets, "
 						<< readLen << " bytes total\n";
 
 					UINT sentLen = 0;
-					/* // Dont need if packets sniff
-					if (!WinDivertSendEx(in_hDivert_, packetBuffer_.data(), readLen,
-						&sentLen, 0, addr, addrLen, NULL)) {
-						std::cerr << "First SendEx failed: " << GetLastError() << "\n";
-					}
-					else {
-						std::cout << "First Sent back " << sentLen << " bytes\n";
-					}
-					*/
 					auto packets = pp.pre_parse_cycled(packetBuffer_.data(), packetBuffer_.data() + readLen);
 					auto packets_num = packets.size();
 
 					res_packets.clear();
 					res_addrs.clear();
 
-					for (size_t i = 0; i < packets_num; i++)
+					auto sfr_data = driver_.template safe_get_data<TLSRecord>();
+					const auto& status = sfr_data.get_status();
+
+					if (!status.success)
 					{
-						auto [data_b, data_e] = std::visit([](auto& packet) { return packet.get_payload(); }, packets[i]);
+						logger_.fail("Failed to receive bytes from QTunnel server. Error {}", strerror(status.status));
+						continue;
+					}
 
-						if (std::distance(data_b, data_e) == 0)
-							continue;
+					auto [bb, be] = sfr_data.to_bytes();
+					auto num = sfr_data.get_objects_num();
 
-						SafeReceiveData<QVPN::Core::DataStructures::TLS13_RecordLittleEndian> sf_data{};
-
-						sf_data.add_objects_and_validate(QVPN::Core::SafeReceiveSignal::SFR_NO_DATA, data_b, data_e);
-						auto num_obj = sf_data.get_objects_num();
-
-						for (size_t j = 0; j < num_obj; j++)
+					for (size_t i = 0; i < num; i++)
+					{
+						auto [obj_b, obj_e] = sfr_data.get_object_bytes(i);
+						auto decoded_data = driver_.decode_data(obj_b, obj_e);
+						if (decoded_data.has_value())
 						{
-							auto [obj_b, obj_e] = sf_data.get_object_bytes(j);
+							if (!decoded_data->check_validity())
+								continue;
 
-							auto decoded_data = driver_.decode_data(obj_b, obj_e);
-							if (decoded_data.has_value())
-							{
-								if (!decoded_data->check_validity())
-									continue;
+							auto [qtp_b, qtp_e] = decoded_data->get_proto_data_bytes();
 
-								auto dst_addr = decoded_data->get_dst_addr();
-								auto dst_port = decoded_data->get_dst_port();
-								auto src_addr = decoded_data->get_src_addr();
-								auto src_port = decoded_data->get_src_port();
+							auto [b, e] = decoded_data->get_raw_data();
 
-								auto [qtp_b, qtp_e] = decoded_data->get_proto_data_bytes();
+							using ProxyData = QVPN::Core::DataStructures::QTunnelProxy<Addr>;
 
-								auto [b, e] = decoded_data->get_raw_data();
+							auto proxy_data = decoded_data->create(*decoded_data);
 
-								using ProxyData = QVPN::Core::DataStructures::QTunnelProxy<Addr>;
+							auto inj_p_bytes = generate_packet_bytes_by_proxy_data(proxy_data, b, e);
+							auto inj_packet = pp.pre_parse(inj_p_bytes.data(), inj_p_bytes.data() + inj_p_bytes.size());
 
-								auto proxy_data = decoded_data->create(*decoded_data);
+							// TODO: сделать аллокатор для пакета, либо выделять память раньше
 
-								auto inj_p_bytes = std::visit([&proxy_data, &b, &e](auto& p) { return p.new_packet_bytes_by_this(proxy_data, b, e); }, packets[i]);
-								auto inj_packet = pp.pre_parse(inj_p_bytes.data(), inj_p_bytes.data() + inj_p_bytes.size());
+							std::visit([](auto& p) { std::cout << "Incoming packet (after modified)" << std::endl << p.to_packet_friendly_view() << std::endl; }, inj_packet);
+							auto [res_b, res_e] = std::visit([](auto& p) { return p.bytes(); }, inj_packet);
 
-								// TODO: сделать аллокатор для пакета, либо выделять память раньше
-
-								std::visit([](auto& p) { std::cout << "Incoming packet (after modified)" << std::endl << p.to_packet_friendly_view() << std::endl; }, inj_packet);
-								auto [res_b, res_e] = std::visit([](auto& p) { return p.bytes(); }, inj_packet);
-
-								res_packets.insert(res_packets.end(), res_b, res_e);
-								addr[i].Impostor = true;
-								res_addrs.push_back(addr[i]);
-								packets_counter++;
-							}
+							res_packets.insert(res_packets.end(), res_b, res_e);
+							addr[i].Impostor = true;
+							res_addrs.push_back(addr[0]); // ??? dummy addr
+							packets_counter++;
 						}
 					}
 
@@ -585,133 +545,8 @@ namespace QVPN {
 					else {
 						std::cout << "Second Sent back " << sentLen << " bytes\n";
 					}
-					auto _ = driver_.get_data();
 				}
 
-
-				/*
-				// TODO: нужно разобраться с восстановлением подключения, возможно на сервере?
-				WINDIVERT_ADDRESS addr;
-				UINT8 packet[MAXBUF];
-				UINT packet_len;
-				PWINDIVERT_IPHDR ip_header;
-				PWINDIVERT_TCPHDR tcp_header;
-				PVOID payload;
-				UINT payload_len;
-
-				using UShort = QVPN::Core::BaseTypes::UShort;
-				using UByte = QVPN::Core::BaseTypes::UByte;
-				using UInt = QVPN::Core::BaseTypes::UInt;
-
-				// TODO: попробовать WinDivertRecvEx и WinDivertSendEx + возможно складывать их в буфер и оттуда обрабатывать, а recv и send в отдельном потоке
-
-
-				WinDivertSetParam(in_hDivert_, WINDIVERT_PARAM_QUEUE_TIME, 2000000);
-
-				while (vpn_connected_)
-				{
-					if (!WinDivertRecv(in_hDivert_, packet, sizeof(packet), &packet_len, &addr))
-					{
-						logger_.fail("Failed to read packet. Error #{}", GetLastError());
-						continue;
-					}
-					
-					speed_meter_.add_receive_size(packet_len);
-					logger_.success("Received packet. Packet size = {}. Avg Speed = {}.", packet_len, speed_meter_.get_average_recv_speed());
-
-					addr.Impostor = true;
-
-					if (!WinDivertSend(in_hDivert_, packet, sizeof(packet), &packet_len, &addr))
-					{
-						logger_.fail("Failed to reinject incoming packet. Error #{}", GetLastError());
-					}
-					
-					auto package = pp.pre_parse(packet, packet + packet_len);
-					
-					auto [data_b, data_e] = std::visit([](auto& p) { return p.get_payload(); }, package);
-
-					auto data_size = std::distance(data_b, data_e);
-					if (data_size == 0) // this is not our packet
-					{
-						continue;
-						// все что ниже не нужно
-						logger_.warning("This is not our packet. Zero payload size.");
-						if (!WinDivertSend(in_hDivert_, packet, sizeof(packet), &packet_len, &addr))
-						{
-							logger_.fail("Failed to reinject incoming packet (not our). Error #{}", GetLastError());
-							continue;
-						}
-						logger_.warning("Packet (not our) succesfully reinjected.");
-						continue;
-						// дальше нужно
-					}
-					
-					SafeReceiveData<QVPN::Core::DataStructures::TLS13_RecordLittleEndian> sf_data{};
-
-					sf_data.add_objects_and_validate(QVPN::Core::SafeReceiveSignal::SFR_NO_DATA, data_b, data_e);
-					auto num_obj = sf_data.get_objects_num();
-					//auto num_obj = data.get_objects_num();
-					logger_.success("Received {} objects from safe receive", num_obj);
-					for (size_t i = 0; i < num_obj; i++)
-					{
-						auto [obj_b, obj_e] = sf_data.get_object_bytes(i);
-						auto decoded_data = driver_.decode_data(obj_b, obj_e); // TODO: подчистить код
-
-						if (decoded_data.has_value())
-						{
-							if (!decoded_data->check_validity())
-								continue;
-
-							auto dst_addr = decoded_data->get_dst_addr();
-							auto dst_port = decoded_data->get_dst_port();
-							auto src_addr = decoded_data->get_src_addr();
-							auto src_port = decoded_data->get_src_port();
-
-							auto [qtp_b, qtp_e] = decoded_data->get_proto_data_bytes();
-
-							auto [b, e] = decoded_data->get_raw_data();
-
-							using ProxyData = QVPN::Core::DataStructures::QTunnelProxy<Addr>;
-
-							auto proxy_data = decoded_data->create(*decoded_data);
-
-							auto inj_p_bytes = std::visit([&proxy_data, &b, &e](auto& p) { return p.new_packet_bytes_by_this(proxy_data, b, e); }, package);
-							auto inj_packet = pp.pre_parse(inj_p_bytes.data(), inj_p_bytes.data() + inj_p_bytes.size());
-							//auto inj_p_bytes = generate_packet_bytes_by_proxy_data(proxy_data, b, e);
-							//auto inj_packet = pp.pre_parse(inj_p_bytes.data(), inj_p_bytes.data() + inj_p_bytes.size());
-
-							// TODO: сделать аллокатор для пакета, либо выделять память раньше
-
-							std::visit([](auto& p) { std::cout << "Incoming packet (after modified)" << std::endl << p.to_packet_friendly_view() << std::endl; }, inj_packet);
-							auto [res_b, res_e] = std::visit([](auto& p) { return p.bytes(); }, inj_packet);
-							UINT size = static_cast<UINT>(std::distance(res_b, res_e));
-							//WinDivertHelperCalcChecksums((void*)res_b, size, &addr, 0);
-							//std::visit([](auto& p) { std::cout << "Incoming packet (after recalc)" << std::endl << p.to_packet_friendly_view() << std::endl; }, inj_packet);
-							if (!WinDivertSend(in_hDivert_, res_b, inj_p_bytes.size(), &size, &addr))
-							{
-								logger_.fail("Failed to reinject incoming packet. Error #{}", GetLastError());
-								continue;
-							}
-							logger_.success("Packet successfully reinject into original connection.");
-						}
-
-					logger_.info("Waiting for packet from get_data...");
-					auto data = driver_.get_data(); // dummy recv
-					
-					if (!data.status.success)
-					{
-						logger_.fail("Failed to get_data. Error # {}. {}", data.status.status, strerror(data.status.status));
-					}
-
-					//auto data_b = data.data.data();
-					//auto data_e = data.data.data() + data.size;
-
-					//std::visit([](auto& p) { std::cout << "Incoming packet" << std::endl << p.to_packet_friendly_view() << std::endl; }, package);
-					
-					}
-					
-				}
-				*/
 			}
 
 			void incoming_dummy_loop()

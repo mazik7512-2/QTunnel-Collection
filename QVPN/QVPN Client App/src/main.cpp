@@ -22,12 +22,10 @@ void EnableANSI() {
 }
 
 
-// TODO: возможно стоит добавить свой DNS (заместо secure)
-
 int main(int argc, const char* argv[])
 {
     EnableANSI();
-    argparse::ArgumentParser program("QVPN Client App", "0.5");
+    argparse::ArgumentParser program("QVPN Client App", "0.1");
 
     program.add_argument("-s", "--settings", "-c", "--config")
         .help("Укажите путь до файла с настройками (по умолчанию) client_settings.json")
@@ -44,13 +42,8 @@ int main(int argc, const char* argv[])
 
     QVPNClient vpn_client(settings);
     vpn_client.init_vpn();
-    vpn_client.add_outgoing_traffic_filter(vpn_client.ipv4() && vpn_client.tcp());
-    vpn_client.add_incoming_traffic_filter(vpn_client.ipv4() && vpn_client.tcp());
-    // TODO: Почему-то ломается && vpn_client.udp(), возможно из-за wsl?
-    //vpn_client.add_outgoing_traffic_filter(vpn_client.ipv4() && vpn_client.tcp() && vpn_client.udp());
-    //vpn_client.add_incoming_traffic_filter(vpn_client.ipv4() && vpn_client.tcp() && vpn_client.udp());
-    //vpn_client.add_outgoing_traffic_filter(vpn_client.ipv4() && (vpn_client.tcp() || vpn_client.udp()));
-    //vpn_client.add_incoming_traffic_filter(vpn_client.ipv4() && (vpn_client.tcp() || vpn_client.udp()));
+    vpn_client.add_outgoing_traffic_filter(vpn_client.ipv4() && vpn_client.expr(vpn_client.tcp() || vpn_client.udp()));
+    vpn_client.add_incoming_traffic_filter(vpn_client.ipv4() && vpn_client.expr(vpn_client.tcp() || vpn_client.udp()));
 
     vpn_client.start_vpn_client();
     std::cin.get();

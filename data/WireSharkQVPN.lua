@@ -46,6 +46,8 @@ local qt_src_port = ProtoField.uint16("QTunnel.src_port", "Src port", base.DEC)
 local qt_dst = ProtoField.ipv4("QTunnel.dst", "Dest ip")
 local qt_dst_port = ProtoField.uint16("QTunnel.dst_port", "Dst port", base.DEC)
 
+local QT_SIZE = 14
+
 local qt_proto_data = ProtoField.bytes("QTunnel.ProtoData", "QVPN Proto data")
 
 qtunnel_proto.fields = { qt_net_proto, qt_transport_proto, qt_src, qt_src_port, qt_dst, qt_dst_port, qt_proto_data }
@@ -97,16 +99,14 @@ local fake_tls_settings = { proto = "tcp", port = 5151 }
 
 
 
+local function parse_packet_builder(buffer, pinfo, tree)
 
-function packet_builder.dissector(buffer, pinfo, tree)
-	
 	-- Извлекаем PacketBuilder поля
     local pb_id_ = buffer(0, 1):uint()
     local pb_offset_ = buffer(1, 2):uint()
 	local pb_orig_size_ = buffer(3, 2):uint()
 	
 	local pb_str = "[pb_id: " .. pb_id_ .. ", pb_offset: " .. pb_offset_ .. ", pb_orig_size: " .. pb_orig_size_ .. "]"
-	
 	local subtree = tree:add(packet_builder, buffer(), "QVPN Packet builder", pb_str)
 
 	tree:append_text(" " .. pb_str)
@@ -114,6 +114,15 @@ function packet_builder.dissector(buffer, pinfo, tree)
     subtree:add(pb_id, buffer(0, 1))
     subtree:add(pb_offset, buffer(1, 2))
 	subtree:add(pb_orig_size, buffer(3, 2))
+	
+	return pb_offset_
+
+end
+
+
+function packet_builder.dissector(buffer, pinfo, tree)
+	
+	parse_packet_builder(buffer(), pinfo, tree)
 	
 end
 
@@ -169,10 +178,10 @@ end
 
 local function parse_tcp_proto_data(buffer, pinfo, tree)
 
-	local subtree = tree:add(tcp_proto_data, buffer(), "TCP Proto Data (QVPN)")
-	
 	local pd_length = buffer(0, 2):le_uint()
 	local pd_length_int = buffer(0, 2):uint()
+	
+	local subtree = tree:add(tcp_proto_data, buffer(0, pd_length_int + 2), "QVPN TCP Proto Data (" .. pd_length_int .. ")")
 	
 	local pd_seq = buffer(2, 4):le_uint()
 	local pd_ack = buffer(6, 4):le_uint()
@@ -200,7 +209,8 @@ local function parse_tcp_proto_data(buffer, pinfo, tree)
     subtree:add(tcp_pd_window, buffer(13, 2))
 	subtree:add(tcp_pd_urgent, buffer(15, 2))
 	
-	subtree:add(tcp_pd_options, buffer(17, pd_length_int - 15))
+	local opt_tree = subtree:add(tcp_pd_options, buffer(17, pd_length_int - 15))
+	opt_tree:append_text(" [Options size: " .. (pd_length_int - 15) .. "]")
 	
 	return pd_length_int + 2
 
@@ -217,7 +227,7 @@ end
 local function parse_qtunnel_proto(buffer, pinfo, tree)
 
     -- Добавляем новый узел в дерево разбора
-    local subtree = tree:add(qtunnel_proto, buffer(), "QVPN/QTunnel")
+    local subtree = tree:add(qtunnel_proto, buffer(0, 14), "QVPN/QTunnel")
 	
 	
     local net_proto = buffer(0, 1):le_uint()
@@ -241,20 +251,14 @@ local function parse_qtunnel_proto(buffer, pinfo, tree)
 	
 	local proto_data = buffer(14):tvb()
 	
-	local payload_offset = 0
+	local payload_offset = 14
 
 	if transport_proto == 6 then
-		payload_offset = tcp_proto_data.dissector(proto_data, pinfo, tree)
+		payload_offset = payload_offset + parse_tcp_proto_data(proto_data, pinfo, tree)
 	end
-
-	-- payload
-
-	local payload_size = buffer:len() - (14 + payload_offset) -- TODO: доделать размеры
-
-	--local payload_tree = tree:add(qvpn_payload, buffer(14 + payload_offset, payload_size), "QVPN Payload (" .. payload_size .. " bytes)")
-	--payload_tree:add(q_payload, buffer(14 + payload_offset):tvb())
-
+	
 	return payload_offset
+	
 end
 
 
@@ -265,13 +269,23 @@ function qtunnel_proto.dissector(buffer, pinfo, tree)
 end
 
 
+local function make_payload(buffer, pinfo, tree)
+
+	local payload_size = buffer:len() -- TODO: доделать размеры
+
+	local payload_tree = tree:add(qvpn_payload, buffer(0, payload_size), "QVPN Payload (" .. payload_size .. " bytes)")
+	payload_tree:add(q_payload, buffer(0, payload_size))
+
+end
+
+
 local function parse_fake_tls(buffer, pinfo, tree, offset)
 	
-	if offset >= buffer:len() then
+	if offset >= buffer():len() then
 		return 0
 	end
 
-	if buffer:len() < 25 then
+	if buffer(offset):len() < 25 then
 		return 0
 	end
 
@@ -291,22 +305,28 @@ local function parse_fake_tls(buffer, pinfo, tree, offset)
 		end
 		return
 	end
-	
     pinfo.cols.protocol = "FakeTLS + QVPN/QTunnel"
-
-    local subtree = tree:add(fake_tls_rec, buffer(offset, record_length_int), "Fake TLS Record")
+	
+	local rec_len = math.min(buffer(offset + FAKE_TLS_SIZE):len(), record_length_int)
+    local subtree = tree:add(fake_tls_rec, buffer(offset, rec_len), "Fake TLS Record")
 	
 	subtree:add(fake_tls_rec_type, buffer(offset, 1))
 	subtree:add(fake_tls_rec_ver, buffer(offset + 1, 2))
 	subtree:add(fake_tls_rec_length, buffer(offset + 3, 2))
 	
-	local pb_payload = buffer(offset + FAKE_TLS_SIZE):tvb()
-	packet_builder.dissector(pb_payload, pinfo, subtree)
+	local pb_payload = buffer(offset + FAKE_TLS_SIZE, PB_SIZE):tvb()
+	local pb_offset_ = parse_packet_builder(pb_payload, pinfo, subtree)
 	
-	local qt_payload = buffer(offset + FAKE_TLS_SIZE + PB_SIZE):tvb()
-	qtunnel_proto.dissector(qt_payload, pinfo, subtree)
+	local payload_offset = 0
 	
-	local next_offset = offset + FAKE_TLS_SIZE + record_length_int
+	if (pb_offset_ == 0) then
+		local qt_payload = buffer(offset + FAKE_TLS_SIZE + PB_SIZE, rec_len - PB_SIZE):tvb()
+		payload_offset = parse_qtunnel_proto(qt_payload, pinfo, subtree)
+	end
+	
+	make_payload(buffer(offset + FAKE_TLS_SIZE + PB_SIZE + payload_offset, rec_len - PB_SIZE - payload_offset):tvb(), pinfo, subtree)
+	
+	local next_offset = offset + FAKE_TLS_SIZE + rec_len
 	if (buffer:len() > next_offset) then
 		parse_fake_tls(buffer(), pinfo, tree, next_offset)
 	end

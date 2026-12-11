@@ -8,11 +8,15 @@ QVPN::WinDivertExt::WinDivertTrafficFilterType::WinDivertTrafficFilterType()
     
 }
 
-QVPN::WinDivertExt::WinDivertTrafficFilterType::WinDivertTrafficFilterType(Convertable_from filter)
+QVPN::WinDivertExt::WinDivertTrafficFilterType::WinDivertTrafficFilterType(Convertable_from_object filter)
 {
     filter_ = filter;
 }
 
+QVPN::WinDivertExt::WinDivertTrafficFilterType::WinDivertTrafficFilterType(Convertable_from_view filter)
+{
+    filter_ = filter;
+}
 
 QVPN::WinDivertExt::WinDivertTrafficFilterType::WinDivertTrafficFilterType(const WinDivertTrafficFilterType& filter)
 {
@@ -39,7 +43,12 @@ WinDivertTrafficFilterType& QVPN::WinDivertExt::WinDivertTrafficFilterType::oper
 
 
 
-QVPN::WinDivertExt::WinDivertTrafficFilterType::operator Convertable_to() const
+QVPN::WinDivertExt::WinDivertTrafficFilterType::operator Convertable_to_object() const
+{
+    return filter_;
+}
+
+QVPN::WinDivertExt::WinDivertTrafficFilterType::operator Convertable_to_view() const
 {
     return filter_;
 }

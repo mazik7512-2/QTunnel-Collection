@@ -63,18 +63,64 @@ namespace QVPN {
 
 		};
 
+
+		class QVPNDummyFilterEngine
+		{
+		public:
+
+			bool init() { return true; }
+			bool set_filter(QVPN_SocketFilter&, QVPN_RawSocket&) { return true; }
+			bool delete_filter(QVPN_RawSocket&) { return true; }
+			bool close() { return true; }
+		};
+
+
+		class QVPNDummyNetRule
+		{
+		public:
+
+			void create_rule() {};
+			void delete_rule() {};
+
+			template <class ... Args>
+			void add_data_to_rule(Args&& ... args) {};
+
+			template <class ... Args>
+			void delete_data_from_rule(Args&& ... args) {};
+
+		};
+
+
+		enum QVPN_SocketFlags : int
+		{
+			SF_MSG_DONTWAIT = 0,
+			SF_MSG_WAITFORONE = 0,
+			SF_MSG_WAITALL = MSG_WAITALL,
+
+			SF_MSG_NOSIGNAL = 0
+		};
+
+
 		class QVPNNetTools
 		{
 		public:
 
+			using SocketFlags = QVPN_SocketFlags;
+
 			using Socket = QVPN_Socket;
 			using RawSocket = QVPN_RawSocket;
 			using SocketFilter = QVPN_SocketFilter;
+			using NetRule = QVPNDummyNetRule;
+			using FilterEngine = QVPNDummyFilterEngine;
 
 			static QVPN::NetTools::QVPNNetTools::Socket create_socket(QVPN::Core::NetProtocol net_proto, QVPN::Core::TransportProtocol t_proto);
 			static QVPN::NetTools::QVPNNetTools::RawSocket create_raw_socket(QVPN::Core::NetProtocol net_proto, QVPN::Core::TransportProtocol t_proto);
 			static SocketFilter create_socket_filter(const QVPNSocketData& s_data);
 			static SocketFilter create_socket_filter(const QVPN::Core::QVPNServerSocketData& s_data);
+
+			static QVPNDummyFilterEngine create_filter_engine();
+
+			static NetRule create_net_rule();
 
 			static UShort hton(UShort num);
 			static UShort ntoh(UShort num);
@@ -467,6 +513,7 @@ namespace QVPN {
 		public:
 			static constexpr int buffer_size = 1 << 16;
 			using SocketFilter = QVPN_SocketFilter;
+			using SocketHandle = SOCKET;
 
 		private:
 			SOCKET socket_;
@@ -669,6 +716,8 @@ namespace QVPN {
 
 			QVPN::Core::SocketRepairStatus append_socket_to_connection(const QVPNSocketData& connection_data, UInt local_isn, UInt remote_isn);
 
+			SocketHandle get_socket_handle() const;
+
 		};
 
 
@@ -677,6 +726,7 @@ namespace QVPN {
 		public:
 			static constexpr int buffer_size = 1 << 16;
 			using SocketFilter = QVPN_SocketFilter;
+			using SocketHandle = SOCKET;
 
 		private:
 			SOCKET socket_;
@@ -783,10 +833,10 @@ namespace QVPN {
 			QVPN::Core::NetStatus listen(int con_limit = SOMAXCONN);
 
 			QVPN::Core::NetStatus send_msg(const UByte* begin, const UByte* end, int flags = 0);
-			QVPN::Core::NetStatus send_mmsg(ObjectsBufferView& buffer, int flags = 0);
+			QVPN::Core::NetStatus send_mmsg(const ObjectsBufferView& buffer, int flags = 0);
 			QVPN::Core::NetStatus safe_send_mmsg(ObjectsBufferView& buffer, int flags = 0, int num_tries = 20);
 
-			QVPN::Core::NetStatus send_mmsg(ObjectsBuffer& buffer, int flags = 0);
+			QVPN::Core::NetStatus send_mmsg(const ObjectsBuffer& buffer, int flags = 0);
 			QVPN::Core::NetStatus safe_send_mmsg(ObjectsBuffer& buffer, int flags = 0, int num_tries = 20);
 
 			QVPN::Core::NetStatus send(const UByte* begin, const UByte* end, int flags = 0);
@@ -889,7 +939,7 @@ namespace QVPN {
 				return sf_data;
 			}
 
-			void filter(QVPN_SocketFilter& filter);
+			SocketHandle get_socket_handle() const;
 
 		};
 

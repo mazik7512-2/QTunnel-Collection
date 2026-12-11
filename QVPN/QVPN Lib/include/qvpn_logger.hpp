@@ -8,17 +8,17 @@ namespace QVPN {
 
 #ifdef _WIN32
 
-			static QVPNLogger<QVPNPlatform::WINDOWS> gLogger{};
+			static QVPNGlobalLogger<QVPNPlatform::WINDOWS> gLogger{};
 
 #elif __linux__ // also defined in android
 
 #ifdef __ANDROID__ // android branch
 
-			static QVPNLogger<QVPNPlatform::ANDROID> gLogger{};
+			static QVPNGlobalLogger<QVPNPlatform::ANDROID> gLogger{};
 			
 #else // Linux branch
 
-			static QVPNLogger<QVPNPlatform::LINUX> gLogger{};
+			static QVPNGlobalLogger<QVPNPlatform::LINUX> gLogger{};
 
 #endif
 

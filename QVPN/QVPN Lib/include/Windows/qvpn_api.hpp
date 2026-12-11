@@ -5,12 +5,14 @@
 #include <wintun_ext.hpp>
 #include <qvpn_net_tools.hpp>
 #include <qvpn_driver.hpp>
-#include <qvpn_tools.hpp>
+#include <windows_general.hpp>
 
 namespace QVPN
 {
 
-	using QVPNLogger = QVPN::Core::Tools::QVPNLogger<QVPN::Core::QVPNPlatform::WINDOWS>;
+	using NoNLogger = QVPN::Core::Tools::QVPNLogger<QVPN::Core::QVPNPlatform::WINDOWS, QVPN::Core::LoggerVerboseLevel::SILENCE>;
+	using ImportantLogger = QVPN::Core::Tools::QVPNLogger< QVPN::Core::QVPNPlatform::WINDOWS, QVPN::Core::LoggerVerboseLevel::IMPORTANT>;
+	using QVPNLogger = QVPN::Core::Tools::QVPNLogger< QVPN::Core::QVPNPlatform::WINDOWS, QVPN::Core::LoggerVerboseLevel::ALL>;
 
 	namespace details
 	{

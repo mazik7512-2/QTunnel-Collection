@@ -134,12 +134,12 @@ namespace QVPN {
 			template <std::integral LengthSize>
 			constexpr auto array32_bytes_generator = [](LengthSize length, UInt payload_offset) {
 				return bytes_generator<std::array<UByte, 32>, LengthSize>(length, payload_offset);
-			};
+				};
 
 			template <std::integral LengthSize>
 			constexpr auto vector_bytes_generator = [](LengthSize length, UInt payload_offset) {
 				return bytes_generator<std::vector<UByte>, LengthSize>(length, payload_offset);
-			};
+				};
 		}
 
 
@@ -162,175 +162,7 @@ namespace QVPN {
 
 
 			template <QVPNPlatform Platform>
-			class QVPNLogger
-			{
-			public:
-
-			};
-
-			// windows spec
-			template<>
-			class QVPNLogger<QVPNPlatform::WINDOWS>
-			{
-				using sys_clock = std::chrono::system_clock;
-				struct WinColors
-				{
-					constexpr static std::string_view HEADER = "\033[95m";
-					constexpr static std::string_view OKBLUE = "\033[94m";
-					constexpr static std::string_view OKCYAN = "\033[96m";
-					constexpr static std::string_view OKGREEN = "\033[92m";
-					constexpr static std::string_view WARNING = "\033[93m";
-					constexpr static std::string_view FAIL = "\033[91m";
-					constexpr static std::string_view ENDC = "\033[0m";
-					constexpr static std::string_view BOLD = "\033[1m";
-					constexpr static std::string_view UNDERLINE = "\033[4m";
-					constexpr static std::string_view DEFAULT = "\033[0m";
-				};
-
-				std::string prefix_{};
-				LoggerVerboseLevel verbose_ = LoggerVerboseLevel::ALL;
-
-			public:
-
-				QVPNLogger()
-				{
-					std::ios_base::sync_with_stdio(false);
-				}
-
-				void set_verbosity(LoggerVerboseLevel level)
-				{
-					verbose_ = level;
-				}
-
-				void set_prefix(std::string_view prefix)
-				{
-					prefix_ = std::format("<{}>", prefix);
-				}
-
-				void clear_prefix()
-				{
-					prefix_.clear();
-				}
-
-				void info(std::string_view data)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::INFO);
-					if (l != LoggerVerboseLevel::INFO)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					std::cout << WinColors::ENDC << WinColors::BOLD << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (INFO) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				template <class ... Args>
-				void info(std::string_view str, Args&& ... args)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::INFO);
-					if (l != LoggerVerboseLevel::INFO)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					auto data = std::vformat(str, std::make_format_args(args...));
-					std::cout << WinColors::ENDC << WinColors::BOLD << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (INFO) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				void success(std::string_view data)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::IMPORTANT);
-					if (l != LoggerVerboseLevel::IMPORTANT)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					std::cout << WinColors::OKGREEN << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (SUCCESS) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				template <class ... Args>
-				void success(std::string_view str, Args&& ... args)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::IMPORTANT);
-					if (l != LoggerVerboseLevel::IMPORTANT)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					auto data = std::vformat(str, std::make_format_args(args...));
-					std::cout << WinColors::OKGREEN << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (SUCCESS) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				void fail(std::string_view data)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::IMPORTANT);
-					if (l != LoggerVerboseLevel::IMPORTANT)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					std::cout << WinColors::FAIL << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (FAIL) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				template <class ... Args>
-				void fail(std::string_view str, Args&& ... args)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::IMPORTANT);
-					if (l != LoggerVerboseLevel::IMPORTANT)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					auto data = std::vformat(str, std::make_format_args(args...));
-					std::cout << WinColors::FAIL << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (FAIL) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				void warning(std::string_view data)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::WARNING);
-					if (l != LoggerVerboseLevel::WARNING)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					std::cout << WinColors::WARNING << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (WARNING) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				template <class ... Args>
-				void warning(std::string_view str, Args&& ... args)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::WARNING);
-					if (l != LoggerVerboseLevel::WARNING)
-						return;
-
-					auto now = sys_clock::now();
-					auto time = sys_clock::to_time_t(now);
-					auto data = std::vformat(str, std::make_format_args(args...));
-					std::cout << WinColors::WARNING << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (WARNING) " << prefix_ << " " << data << WinColors::ENDC << std::endl;
-				}
-
-				void simple_info(std::string_view str)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::INFO);
-					if (l != LoggerVerboseLevel::INFO)
-						return;
-
-					std::cout << WinColors::BOLD << str << WinColors::ENDC << std::endl;
-				}
-
-				template <class ... Args>
-				void simple_info(std::string_view str, Args&& ... args)
-				{
-					LoggerVerboseLevel l = static_cast<LoggerVerboseLevel>(verbose_ & LoggerVerboseLevel::INFO);
-					if (l != LoggerVerboseLevel::INFO)
-						return;
-
-					std::cout << WinColors::BOLD << str << WinColors::ENDC << std::endl;
-				}
-			};
-
-			// linux spec
-			template<>
-			class QVPNLogger<QVPNPlatform::LINUX>
+			class QVPNGlobalLogger
 			{
 				using sys_clock = std::chrono::system_clock;
 				struct LinuxColors
@@ -352,7 +184,7 @@ namespace QVPN {
 
 			public:
 
-				QVPNLogger()
+				QVPNGlobalLogger()
 				{
 					std::ios_base::sync_with_stdio(false);
 				}
@@ -430,7 +262,7 @@ namespace QVPN {
 					auto time = sys_clock::to_time_t(now);
 					std::cout << LinuxColors::FAIL << "[" << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S") << "] (FAIL) " << prefix_ << " " << data << LinuxColors::DEFAULT << std::endl;
 				}
-				
+
 				template <class ... Args>
 				void fail(std::string_view str, Args&& ... args)
 				{
@@ -488,6 +320,13 @@ namespace QVPN {
 				}
 			};
 
+
+			template <QVPNPlatform Platform, LoggerVerboseLevel Verbose>
+			class QVPNLogger
+			{
+			public:
+
+			};
 
 			// Speed meter in seconds
 			class QVPNSpeedMeter
@@ -526,7 +365,7 @@ namespace QVPN {
 			};
 
 		}
-		
+
 
 		class PacketPreParser
 		{

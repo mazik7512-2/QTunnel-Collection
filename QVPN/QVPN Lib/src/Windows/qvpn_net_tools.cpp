@@ -38,6 +38,16 @@ QVPN::NetTools::QVPNNetTools::SocketFilter QVPN::NetTools::QVPNNetTools::create_
 	return SocketFilter(s_data);
 }
 
+QVPN::NetTools::QVPNDummyFilterEngine QVPN::NetTools::QVPNNetTools::create_filter_engine()
+{
+	return QVPNDummyFilterEngine();
+}
+
+QVPN::NetTools::QVPNNetTools::NetRule QVPN::NetTools::QVPNNetTools::create_net_rule()
+{
+	return NetRule();
+}
+
 UShort QVPN::NetTools::QVPNNetTools::hton(UShort num)
 {
 	return htons(num);
@@ -256,6 +266,11 @@ void QVPN::NetTools::QVPN_Socket::close_socket() const
 	closesocket(socket_);
 }
 
+QVPN::NetTools::QVPN_Socket::SocketHandle QVPN::NetTools::QVPN_Socket::get_socket_handle() const
+{
+	return socket_;
+}
+
 QVPN::Core::SocketRepairStatus QVPN::NetTools::QVPN_Socket::append_socket_to_connection(const QVPNSocketData& connection_data, UInt local_isn, UInt remote_isn)
 {
 	// in windows no default implementation
@@ -456,7 +471,7 @@ QVPN::Core::NetStatus QVPN::NetTools::QVPN_RawSocket::send_msg(const UByte* begi
 	return QVPN::Core::NetStatus{ true, static_cast<int>(bytesSent) };
 }
 
-QVPN::Core::NetStatus QVPN::NetTools::QVPN_RawSocket::send_mmsg(ObjectsBufferView& buffer, int flags)
+QVPN::Core::NetStatus QVPN::NetTools::QVPN_RawSocket::send_mmsg(const ObjectsBufferView& buffer, int flags)
 {
 	QVPN::Core::NetStatus status{};
 	for (size_t i = 0; i < buffer.get_objects_num(); i++)
@@ -472,7 +487,7 @@ QVPN::Core::NetStatus QVPN::NetTools::QVPN_RawSocket::safe_send_mmsg(ObjectsBuff
 	return send_mmsg(buffer, flags);
 }
 
-QVPN::Core::NetStatus QVPN::NetTools::QVPN_RawSocket::send_mmsg(ObjectsBuffer& buffer, int flags)
+QVPN::Core::NetStatus QVPN::NetTools::QVPN_RawSocket::send_mmsg(const ObjectsBuffer& buffer, int flags)
 {
 	QVPN::Core::NetStatus status{};
 	for (size_t i = 0; i < buffer.get_objects_num(); i++)
@@ -650,7 +665,7 @@ void QVPN::NetTools::QVPN_RawSocket::close_socket() const
 	closesocket(socket_);
 }
 
-void QVPN::NetTools::QVPN_RawSocket::filter(QVPN_SocketFilter& filter)
+QVPN::NetTools::QVPN_RawSocket::SocketHandle QVPN::NetTools::QVPN_RawSocket::get_socket_handle() const
 {
-	perror("On windows filter function doest not support");
+	return socket_;
 }

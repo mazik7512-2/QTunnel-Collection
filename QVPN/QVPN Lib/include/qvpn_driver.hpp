@@ -11,6 +11,7 @@
 #include <queue>
 #include <qvpn_logger.hpp>
 #include <mutex>
+#include <shared_mutex>
 
 #include <nlohmann/json.hpp>
 
@@ -46,7 +47,11 @@ namespace QVPN
 
 			void set_packet_id(UByte packet_id);
 			void set_offset(UShort offset);
+			void add_offset(UShort offset);
 			void set_original_size(UShort size);
+			void add_original_size(UShort size);
+
+			void increase_offset_and_size(UShort value);
 
 			UByte get_packet_id() const;
 			UShort get_offset() const;
@@ -77,6 +82,7 @@ namespace QVPN
 			virtual std::vector<UByte> layer_encode(const PacketBuilderData& pb_data, const QVPN::Core::DataStructures::QTunnelProxy<Addr>& data, Iter begin, Iter end) const = 0;
 			virtual std::vector<UByte> layer_encode(const QVPN::Core::DataStructures::QTunnelProxy<Addr>& data, Iter begin, Iter end) const = 0;
 			virtual std::vector<UByte> layer_encode(const PacketBuilderData& pb_data, Iter begin, Iter end) const = 0;
+			virtual std::vector<UByte> layer_encode(const PacketBuilderData& pb_data, Iter begin, Iter end, BaseTypes::UShort original_size) const = 0;
 			virtual std::vector<UByte> layer_encode(Iter begin, Iter end) const = 0;
 			virtual std::vector<UByte> layer_decode(Iter begin, Iter end) const = 0;
 
@@ -146,6 +152,11 @@ namespace QVPN
 				return layer_->layer_encode(pb_data, begin, end);
 			}
 
+			std::vector<UByte> layer_encode(const PacketBuilderData& pb_data, Iter begin, Iter end, BaseTypes::UShort original_size) const
+			{
+				return layer_->layer_encode(pb_data, begin, end, original_size);
+			}
+
 			std::vector<UByte> layer_encode(Iter begin, Iter end) const
 			{
 				return layer_->layer_encode(begin, end);
@@ -206,6 +217,12 @@ namespace QVPN
 				return res;
 			}
 
+			std::vector<UByte> layer_encode(const PacketBuilderData& pb_data, Iter begin, Iter end, BaseTypes::UShort original_size) const override
+			{
+				std::vector<UByte> res = TLSRecordGenerator::generate_object_bytes<TLS13_RecordGenStrategy, TLSAppDataGenerator>(std::move(rec_strategy), pb_data, std::move(begin), std::move(end), std::move(original_size));
+				return res;
+			}
+
 			std::vector<UByte> layer_encode(Iter begin, Iter end) const override
 			{
 				std::vector<UByte> res = TLSRecordGenerator::generate_object_bytes<TLS13_RecordGenStrategy, TLSAppDataGenerator>(std::move(rec_strategy), std::move(begin), std::move(end));
@@ -226,7 +243,7 @@ namespace QVPN
 
 		template <class Layer, class Iter, class Addr>
 		concept is_layer =
-			requires (Layer l, Iter begin, Iter end, QVPN::Core::DataStructures::QTunnelProxy<Addr> &data, const PacketBuilderData & pb_data) {
+			requires (Layer l, Iter begin, Iter end, QVPN::Core::DataStructures::QTunnelProxy<Addr> &data, const PacketBuilderData & pb_data, BaseTypes::UShort original_size) {
 
 				{ l.get_layer_type() } -> std::same_as<LayerTypes>;
 				{ l.get_layer_name() } -> std::same_as <std::string_view>;
@@ -234,6 +251,7 @@ namespace QVPN
 				{ l.layer_encode(pb_data, data, begin, end) } -> std::same_as<std::vector<UByte>>;
 				{ l.layer_encode(data, begin, end) } -> std::same_as<std::vector<UByte>>;
 				{ l.layer_encode(pb_data, begin, end) } -> std::same_as<std::vector<UByte>>;
+				{ l.layer_encode(pb_data, begin, end, original_size) } -> std::same_as<std::vector<UByte>>;
 				{ l.layer_encode(begin, end) } -> std::same_as<std::vector<UByte>>;
 				{ l.layer_decode(begin, end) } -> std::same_as<std::vector<UByte>>;
 
@@ -297,9 +315,6 @@ namespace QVPN
 
 			UByte packet_id_;
 
-			//			std::vector<UByte> data_{};
-			//			std::vector<SeparatorType> separators_{};
-
 			ObjectsBuffer data_{};
 
 		public:
@@ -314,11 +329,6 @@ namespace QVPN
 			template <std::random_access_iterator Iter>
 			void add_data(Iter begin, Iter end)
 			{
-				//auto data_start = data_.size();
-				//auto data_end = data_start + std::distance(begin, end);
-
-				//std::copy(begin, end, std::back_inserter(data_));
-				//separators_.emplace_back(std::make_pair<>(data_start, data_end));
 				data_.add_object(begin, end);
 			}
 
@@ -358,10 +368,6 @@ namespace QVPN
 
 			ObjectsBufferView data_{};
 
-			//UByte* data_ = nullptr;
-			//UShort data_size_ = 0;
-			//std::vector<SeparatorType> separators_{};
-
 		public:
 			using DataIterator_t = UByte*;
 
@@ -374,17 +380,6 @@ namespace QVPN
 			void add_data(Iter begin, Iter end)
 			{
 				data_.add_object(begin, end);
-				/*
-				auto size = std::distance(begin, end);
-				auto data_start = data_size_;
-				auto data_end = data_start + size;
-
-				if (data_ == nullptr)
-					data_ = begin;
-
-				separators_.emplace_back(std::make_pair<>(data_start, data_end));
-				data_size_ += size;
-				*/
 			}
 
 			template <std::ranges::range Range>
@@ -415,7 +410,7 @@ namespace QVPN
 
 		class PacketBuilder
 		{
-		private:
+		public:
 
 			UShort fact_size_ = 0;
 			UShort original_size_ = 0;
@@ -485,6 +480,8 @@ namespace QVPN
 			template <std::random_access_iterator Iter>
 			void add_data(Iter begin, Iter end)
 			{
+				auto real_size = std::distance(begin, end);
+
 				auto orig_size = static_cast<UShort>(begin[2] << 8 | begin[3]);
 				auto offset = static_cast<UShort>(begin[0] << 8 | begin[1]);
 
@@ -493,8 +490,14 @@ namespace QVPN
 
 				original_size_ = orig_size;
 
-				std::copy(begin + 4, end, data_.begin());
+				std::copy(begin + 4, end, data_.begin() + offset);
 				fact_size_ += std::distance(begin + 4, end);
+
+				if (fact_size_ > orig_size)
+				{
+					std::cout << "Packet fact size: " << fact_size_ << ", orig_size: " << orig_size << std::endl;
+					throw std::out_of_range("bad size");
+				}
 
 			}
 
@@ -529,7 +532,7 @@ namespace QVPN
 		};
 
 
-		// TODO: Разобраться если приходят в одном пакете больше одного
+
 		class QVPNPacketManager
 		{
 		public:
@@ -540,21 +543,13 @@ namespace QVPN
 			constexpr static UByte packet_manager_data_size = packet_builder_data_size;
 			constexpr static UShort data_meta_qvpn_size = packet_manager_data_size + 5 + 40 + 256;
 
-		private:
+		public:
 
-			struct CachedFullPacket
-			{
-				std::pair<const UByte, PacketBuilder>* cached_full_packet = nullptr;
-				bool cached = false;
-			};
+			std::unordered_map<UByte, PacketBuilder> packets_{};
+			std::vector<UByte> full_packets_id_{};
+			mutable UByte last_packet_id_ = 0; // when overflow set to zero
 
-			std::unordered_map<UByte, PacketBuilder> packets_;
-			mutable UByte last_packet_id_ = 0; // при переполнении должен обнуляться
-
-			mutable CachedFullPacket cache_{};
-
-
-			UInt data_max_size = USHRT_MAX - QVPNPacketManager::data_meta_qvpn_size;
+			UInt data_max_size = USHRT_MAX - QVPNPacketManager::data_meta_qvpn_size; // USHRT_MAX - QVPNPacketManager::data_meta_qvpn_size
 			UShort data_split_size = data_max_size / 2 + 1;
 
 		private:
@@ -562,21 +557,25 @@ namespace QVPN
 			template <std::random_access_iterator Iter>
 			PacketBuilderSignal build_packet_(UByte p_id, UShort no_pb_header_size, UShort original_size, Iter begin, Iter end)
 			{
-				using QVPN::Core::Tools::gLogger;
+				PacketBuilderSignal signal{};
 				auto it = packets_.find(p_id);
 
 				if (it != packets_.end())
 				{
-					gLogger.info("Received part of already existing packet");
 					it->second.add_data(begin, end);
-					return PacketBuilderSignal::PACKET_PART_RECEIVED;
+					signal = PacketBuilderSignal::PACKET_PART_RECEIVED;
 				}
 				else
 				{
-					gLogger.info("New full or part packet received");
 					packets_.emplace(std::piecewise_construct, std::forward_as_tuple(p_id), std::forward_as_tuple(begin, end));
-					return no_pb_header_size == original_size ? PacketBuilderSignal::PACKET_FULL_BUILD : PacketBuilderSignal::PACKET_PART_RECEIVED;
+					signal = no_pb_header_size == original_size ? PacketBuilderSignal::PACKET_FULL_BUILD : PacketBuilderSignal::PACKET_PART_RECEIVED;
 				}
+
+				if (packets_[p_id].is_full())
+				{
+					full_packets_id_.emplace_back(p_id);
+				}
+				return signal;
 			}
 
 		public:
@@ -593,13 +592,14 @@ namespace QVPN
 				auto size = std::distance(begin, end);
 				if (size >= QVPNPacketManager::data_max_size)
 				{
-					auto p_count = static_cast<UByte>(size / QVPNPacketManager::data_split_size);
+					auto p_count = static_cast<UByte>(size / QVPNPacketManager::data_split_size) + 1;
 					auto start_split = begin;
-					auto end_split = begin + QVPNPacketManager::data_split_size;
+					auto end_split = start_split;
 					for (size_t i = 0; i < p_count; i++)
 					{
-						start_split = start_split + (i * QVPNPacketManager::data_split_size);
-						end_split = (end < end_split) ? end : (start_split + QVPNPacketManager::data_split_size);
+						start_split = end_split;
+						auto end_split_ = start_split + QVPNPacketManager::data_split_size;
+						end_split = (end < end_split_) ? end : end_split_;
 						spacket.add_data(start_split, end_split);
 					}
 				}
@@ -618,13 +618,14 @@ namespace QVPN
 				auto size = std::distance(begin, end);
 				if (size >= QVPNPacketManager::data_max_size)
 				{
-					auto p_count = static_cast<UByte>(size / QVPNPacketManager::data_split_size);
+					auto p_count = static_cast<UByte>(size / QVPNPacketManager::data_split_size) + 1;
 					auto start_split = begin;
-					auto end_split = begin + QVPNPacketManager::data_split_size;
+					auto end_split = start_split;
 					for (size_t i = 0; i < p_count; i++)
 					{
-						start_split = start_split + (i * QVPNPacketManager::data_split_size);
-						end_split = (end < end_split) ? end : (start_split + QVPNPacketManager::data_split_size);
+						start_split = end_split;
+						auto end_split_ = start_split + QVPNPacketManager::data_split_size;
+						end_split = (end < end_split_) ? end : end_split_;
 						spacket.add_data(start_split, end_split);
 					}
 				}
@@ -642,13 +643,10 @@ namespace QVPN
 				using QVPN::Core::Tools::gLogger;
 				auto size = std::distance(begin, end);
 				auto no_pb_header_size = size - QVPNPacketManager::packet_manager_data_size;
-
 				if (size <= QVPNPacketManager::packet_manager_data_size)
 					return PacketBuilderSignal::PACKET_NO_BUILDER_DATA;
-
 				auto next_offset = 0;
 				Iter next_packet = begin;
-				int calls = 1;
 
 				while (next_offset < size)
 				{
@@ -659,13 +657,9 @@ namespace QVPN
 					auto real_size = (original_size > no_pb_header_size) ? no_pb_header_size : original_size;
 					auto real_full_size = real_size + QVPNPacketManager::packet_manager_data_size;
 					Iter real_end = next_packet + real_full_size;
-
-					gLogger.info("pb_data (build) (calls: {}) - [id:{}, offset:{}, orig_size:{}, no_pb_size: {}, fact_size: {}]", calls, p_id, offset, original_size, no_pb_header_size, size);
-					gLogger.info("pb_data (build) info - [real_size:{}, next_offset: {}, distance: {}]", real_size, next_offset, std::distance(next_packet, real_end));
-
+                             
 					if (offset >= original_size || no_pb_header_size + offset > original_size) // check if corrupted or not our packet
 						return PacketBuilderSignal::PACKET_NO_BUILDER_DATA;
-
 					signal = build_packet_(p_id, no_pb_header_size, original_size, next_packet + 1, real_end);
 
 					size = std::distance(next_packet, real_end);
@@ -673,7 +667,6 @@ namespace QVPN
 
 					next_offset += real_full_size;
 					next_packet = real_end;
-					calls++;
 
 				}
 				return signal;
@@ -685,6 +678,7 @@ namespace QVPN
 			PacketBuilder get_and_pop_packet();
 			std::pair<UByte*, UByte*> get_raw_packet();
 			void pop_last_packet();
+			void pop_first_packet();
 
 		};
 
@@ -748,6 +742,16 @@ namespace QVPN
 				return res_data;
 			}
 
+			std::vector<BaseTypes::UByte> layers_encode(const PacketBuilderData& pb_data, Iter begin, Iter end, BaseTypes::UShort original_size) const
+			{
+				std::vector<BaseTypes::UByte> res_data(begin, end);
+				for (auto& l : layers_)
+				{
+					if (l.is_active())
+						res_data = l.layer_encode(pb_data, res_data.data(), res_data.data() + res_data.size(), original_size);
+				}
+				return res_data;
+			}
 
 			std::vector<BaseTypes::UByte> layers_encode(Iter begin, Iter end) const
 			{
@@ -1197,10 +1201,10 @@ namespace QVPN
 
 		// vpn spec
 		template <std::random_access_iterator Iter, QVPN::Core::is_addr Addr, class Socket, class NetTools, is_logger Logger>
-			requires is_socket<Socket, Addr>&& is_net_tools<NetTools>
+			requires is_socket<Socket, Addr>&& is_net_tools<NetTools, Addr>
 		class QVPNClientDriver<Iter, Addr, Socket, NetTools, Logger, QVPN::Core::QVPNClientWorkMode::CLIENT_VPN>
 		{
-		private:
+		public:
 
 			QVPNClientSettings_<Iter> settings_;
 			Socket socket_;
@@ -1234,29 +1238,29 @@ namespace QVPN
 				: settings_(std::move(settings))
 			{
 				logger_.set_prefix("[Client Driver]");
-				logger_.info("Starting QVPN Client Driver...");
-				logger_.simple_info(settings_.get_client_settings_info());
+				logger_.important_info("Starting QVPN Client Driver...");
+				logger_.important_print(settings_.get_client_settings_info());
 				const auto net_proto = settings_.get_net_proto();
 				const auto t_proto = settings_.get_transport_proto();
 				socket_ = NetTools::create_socket(net_proto, t_proto);
-				logger_.success("QVPN Client Driver successfully started. ({})", QVPNVerboser::transport_verbose(t_proto));
+				logger_.important_success("QVPN Client Driver successfully started. ({})", QVPNVerboser::transport_verbose(t_proto));
 			}
 
 			bool connect()
 			{
-				logger_.success("QVPN Client successfully started");
+				logger_.important_success("QVPN Client successfully started");
 				std::stringstream ss{};
 				const auto addr = settings_.get_ip_address();
 				const auto port = settings_.get_port();
 				auto res = socket_.connect(addr, port);
 				if (res.success) {
 					ss << "Successfully connected to QVPN Server (" << socket_.get_remote_addr().to_string() << ":" << socket_.get_remote_port() << ")";
-					logger_.success(ss.str());
+					logger_.important_success(ss.str());
 					QVPNVerboser::register_addr_verbose(addr, "QVPN Host");
 				}
 				else {
 					ss << "Connection to QVPN Server (" << settings_.get_ip_address().to_string() << ":" << settings_.get_port() << ") failed";
-					logger_.fail(ss.str());
+					logger_.important_fail(ss.str());
 				}
 				return res.success;
 			}
@@ -1269,7 +1273,7 @@ namespace QVPN
 				{
 					ss.str("");
 					ss << "Try reconnect to (" << settings_.get_ip_address().to_string() << ":" << settings_.get_port() << "). Remaining " << reconnect_number << " tries...";
-					logger_.info(ss.view());
+					logger_.important_info(ss.view());
 					success = reconnect();
 					reconnect_number--;
 				}
@@ -1284,18 +1288,18 @@ namespace QVPN
 				auto res = socket_.reconnect(addr, port);
 				if (res.success) {
 					ss << "Successfully reconnected to QVPN Server (" << socket_.get_remote_addr().to_string() << ":" << socket_.get_remote_port() << ")";
-					logger_.success(ss.str());
+					logger_.important_success(ss.str());
 				}
 				else {
 					ss << "Reconnection to QVPN Server (" << socket_.get_remote_addr().to_string() << ":" << socket_.get_remote_port() << ") failed. Error " << res.status;
-					logger_.fail(ss.str());
+					logger_.important_fail(ss.str());
 				}
 				return res.success;
 			}
 
 			bool init()
 			{
-				logger_.info("Starting authorization on QVPN Server.");
+				logger_.important_info("Starting authorization on QVPN Server.");
 				using DataIter = UByte*;
 				TLS13_RecordGenStrategy rec_strategy{};
 				TLS13_ClienthHelloGenStrategy client_strategy{};
@@ -1332,7 +1336,7 @@ namespace QVPN
 				auto size = receive_data.size;
 				if (!status.success)
 				{
-					logger_.fail("Authorization failed.");
+					logger_.important_fail("Authorization failed.");
 					return false;
 				}
 
@@ -1340,7 +1344,7 @@ namespace QVPN
 
 				if (rec.get_tls_record_type() != QVPN::Core::DataStructures::TLSRecordType::HANDSHAKE)
 				{
-					logger_.fail("Authorization failed.");
+					logger_.important_fail("Authorization failed.");
 					return false;
 				}
 
@@ -1350,7 +1354,7 @@ namespace QVPN
 
 				if (mes.get_tls_msg_type() != QVPN::Core::DataStructures::TLSMessageType::SERVER_HELLO)
 				{
-					logger_.fail("Authorization failed.");
+					logger_.important_fail("Authorization failed.");
 					return false;
 				}
 
@@ -1360,10 +1364,10 @@ namespace QVPN
 
 
 				if (status.success)
-					logger_.success("Authorization successfull.");
+					logger_.important_success("Authorization successfull.");
 				else
 				{
-					logger_.fail("Authorization failed.");
+					logger_.important_fail("Authorization failed.");
 					return false;
 				}
 
@@ -1380,9 +1384,6 @@ namespace QVPN
 					logger_.fail(ss.view());
 					return res.success;
 				}
-				//std::stringstream ss{};
-				//ss << "Sended " << std::distance(begin, end) << " bytes to (" << socket_.get_remote_addr().to_string() << ":" << socket_.get_remote_port() << ")";
-				//logger_.info(ss.view());
 				return res.success;
 			}
 
@@ -1478,7 +1479,11 @@ namespace QVPN
 				for (auto i = 1; i < sp_view.size(); ++i)
 				{
 					auto [pb_data_i, bi, ei] = sp_view.get_raw_with_pb_data(i);
-					auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei);
+					UShort orig_size = pb_data_i.get_original_size() + data.get_proxy_data_size();
+
+					pb_data_i.increase_offset_and_size(data.get_proxy_data_size());
+
+					auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei, orig_size);
 					sp.add_data(encoded_part.data(), encoded_part.data() + encoded_part.size());
 				}
 
@@ -1507,7 +1512,11 @@ namespace QVPN
 					for (auto i = 1; i < sp_view.size(); ++i)
 					{
 						auto [pb_data_i, bi, ei] = sp_view.get_raw_with_pb_data(i);
-						auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei);
+						UShort orig_size = pb_data_i.get_original_size() + data.get_proxy_data_size();
+
+						pb_data_i.increase_offset_and_size(data.get_proxy_data_size());
+
+						auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei, orig_size);
 						sp.add_data(encoded_part.data(), encoded_part.data() + encoded_part.size());
 					}
 					++cur;
@@ -1518,7 +1527,6 @@ namespace QVPN
 			std::optional<QTunnelData<Addr>> decode_data(Iter begin, Iter end) // TODO: сделать пакетный декод
 			{
 				// first decode, then build
-
 				auto res = settings_.layers_decode(begin, end);
 				packet_manager_.build_packet(res.data(), res.data() + res.size());
 				if (packet_manager_.have_full_packets())
@@ -1951,8 +1959,6 @@ namespace QVPN
 				auto ack = fp_syn_ack.get_tcp_ack_number();
 				auto server_seq = fp_syn_ack.get_tcp_seq_number();
 
-				// TODO: почему-то шлется rst пакет???? - возможно потому что пакет приходит на интерфейс windows, а тут не такого открытого порта на этом интерфейсе
-				// TODO: попробовать убрать install connection, чтобы он сам пытался установить соединения
 				auto& r_sock_data = raw_socket.get_socket_data();
 				const QVPNSocketData sock_data{ r_sock_data.net_proto, r_sock_data.transport_proto, key.server_local_addr, fp_syn.get_src_port(), r_sock_data.remote_addr, r_sock_data.remote_port }; // raw socket set port to 6 by default
 				auto r_res = socket.append_socket_to_connection(sock_data, NetTools::hton(scheme.get_seq()), NetTools::hton(fp_syn_ack.get_tcp_seq_number()));
@@ -2135,77 +2141,161 @@ namespace QVPN
 		};
 
 
-		template <std::random_access_iterator Iter, QVPN::Core::is_addr Addr, class NetTools, is_database_adapter Database, is_statistic_adapter Stats, is_logger Logger, QVPN::Core::QVPNServerWorkMode work_mode>
-			requires is_net_tools<NetTools>
-		class QVPNServerDriver
-		{
-
-		};
-
-		// vpn spec
-		template <std::random_access_iterator Iter, QVPN::Core::is_addr Addr, class NetTools, is_database_adapter Database, is_statistic_adapter Stats, is_logger Logger>
-			requires is_net_tools<NetTools>
-		class QVPNServerDriver<Iter, Addr, NetTools, Database, Stats, Logger, QVPN::Core::QVPNServerWorkMode::SERVER_VPN>
+		template <is_addr Addr, std::random_access_iterator Iter>
+		class QVPNPacketTransformer : public QVPNPacketManager
 		{
 		private:
 
+			using BatchPacketsItemView = QVPN::Core::DataStructures::BatchPacketsItemView<Addr>;
+
+			QVPNLayersSettings<Iter, Addr> settings_;
+
+		public:
+
+			QVPNPacketTransformer() 
+				: QVPNPacketManager{}, settings_{} 
+			{
+
+			}
+
+			QVPNPacketTransformer(QVPNLayersSettings<Iter, Addr>& settings)
+				: QVPNPacketManager{}, settings_(settings)
+			{
+
+			}
+
+			SplittedPacket encode_data(const QVPN::Core::DataStructures::QTunnelProxy<Addr>& proxy_data, Iter begin, Iter end)
+			{
+				// first must be split, after encode
+				SplittedPacketView sp_view = split_packet_view(begin, end);
+
+				// proxy data encoded only in first splitting
+				// first splitting will be always
+				SplittedPacket sp{};
+				auto [pb_data, b, e] = sp_view.get_raw_with_pb_data(0);
+				auto first_encoded_data = settings_.layers_encode(pb_data, proxy_data, b, e);
+				sp.add_data(first_encoded_data.data(), first_encoded_data.data() + first_encoded_data.size());
+
+				for (auto i = 1; i < sp_view.size(); ++i)
+				{
+					auto [pb_data_i, bi, ei] = sp_view.get_raw_with_pb_data(i);
+					UShort orig_size = pb_data_i.get_original_size() + proxy_data.get_proxy_data_size();
+
+					pb_data_i.increase_offset_and_size(proxy_data.get_proxy_data_size());
+
+					auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei, orig_size);
+					sp.add_data(encoded_part.data(), encoded_part.data() + encoded_part.size());
+				}
+
+				return sp;
+			}
+
+			SplittedPacket encode_data(BatchPacketsItemView* begin, BatchPacketsItemView* end)
+			{
+				SplittedPacket sp{};
+				auto& cur = begin;
+				while (cur < end)
+				{
+					// first must be split, after encode
+					auto [bp_b, bp_e] = cur->get_data();
+					auto& data = cur->get_proxy_data();
+
+					SplittedPacketView sp_view = split_packet_view(bp_b, bp_e);
+
+					// proxy data encoded only in first splitting
+					// first splitting will be always
+					auto [pb_data, b, e] = sp_view.get_raw_with_pb_data(0);
+
+					auto first_encoded_data = settings_.layers_encode(pb_data, data, b, e);
+					sp.add_data(first_encoded_data.data(), first_encoded_data.data() + first_encoded_data.size());
+
+					for (auto i = 1; i < sp_view.size(); ++i)
+					{
+						auto [pb_data_i, bi, ei] = sp_view.get_raw_with_pb_data(i);
+						UShort orig_size = pb_data_i.get_original_size() + data.get_proxy_data_size();
+
+						pb_data_i.increase_offset_and_size(data.get_proxy_data_size());
+
+						auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei, orig_size);
+						sp.add_data(encoded_part.data(), encoded_part.data() + encoded_part.size());
+					}
+					++cur;
+				}
+				return sp;
+			}
+
+			template <class Socket> requires is_socket<Socket, Addr>
+			void encode_and_send(Socket& socket, const QVPN::Core::DataStructures::QTunnelProxy<Addr>& proxy_data, Iter begin, Iter end)
+			{
+				auto splitted_packet = encode_data(proxy_data, begin, end);
+				for (size_t i = 0; i < splitted_packet.size(); i++)
+				{
+					auto [b, e] = splitted_packet.get_raw_packet(i);
+					auto res = socket.send(b, e);
+					if (!res) // TODO: переделать на возврат
+						return;
+				}
+			}
+
+			template <class Socket> requires is_socket<Socket, Addr>
+			void encode_and_send(Socket& socket, BatchPacketsItemView* begin, BatchPacketsItemView* end)
+			{
+				auto splitted_packet = encode_data(begin, end);
+				for (size_t i = 0; i < splitted_packet.size(); i++)
+				{
+					auto [b, e] = splitted_packet.get_raw_packets_by_size(USHRT_MAX / 2);
+					auto res = socket.send(b, e);
+					splitted_packet.pop_packets_by_size(USHRT_MAX / 2);
+					if (!res.success) // TODO: переделать на возврат
+						return;
+				}
+			}
+
+			std::optional<QTunnelData<Addr>> decode_data(Iter begin, Iter end)
+			{
+				// first decode, then build
+				auto res = settings_.layers_decode(begin, end);
+				auto signal = build_packet(res.data(), res.data() + res.size());
+				if (have_full_packets())
+				{
+					auto packet = get_and_pop_packet();
+					QTunnelData<Addr> data(std::move(packet.get_data()));
+					return data;
+				}
+				return std::nullopt;
+			}
+
+		};
+
+
+		template <class NetTools, is_addr Addr, is_logger Logger, is_statistic_adapter Stats>
+		requires is_net_tools<NetTools, Addr>
+		class ServerUserHandle
+		{
+		private:
+
+			using BatchPacketsItemView = QVPN::Core::DataStructures::BatchPacketsItemView<Addr>;
 
 			using TLS13_Record = QVPN::Core::DataStructures::TLS13_RecordLittleEndian;
-			using TLS13_RecordGenStrategy = QVPN::Core::DataStructures::TLS13_DefaultRecordGenerationStrategy;
-
-			using TLS13_Message = QVPN::Core::DataStructures::TLS13_MessageLittleEndian;
-
-			using TLS13_ServerHello = QVPN::Core::DataStructures::TLS13_ServerHelloPacketLittleEndian;
-			using TLS13_DefaultServerHelloGenStrategy = QVPN::Core::DataStructures::TLS13_DefaultServerHelloGenerationStrategy;
-
-			using TLS13_RecordView = QVPN::Core::DataStructures::TLS13_RecordView;
-			using TLS13_MessageView = QVPN::Core::DataStructures::TLS13_MessageView;
-			using TLS13_ServerHelloView = QVPN::Core::DataStructures::TLS13_ServerHelloPacketView;
-			using TLS13_ClientHelloView = QVPN::Core::DataStructures::TLS13_ClientHelloPacketView;
-
-			using TLS13_AppData = QVPN::Core::DataStructures::TLS13_ApplicationDataLittleEndian;
-
-			using IPv4GenStrategy = QVPN::Core::DataStructures::IPv4DefaultGenStrategy;
-
-			IPv4GenStrategy ip4_strategy{};
-
-			QVPNServerSettings_<Iter> settings_;
+			using QTunnelProxyData = QVPN::Core::DataStructures::QTunnelProxy<Addr>;
 
 			using Socket = NetTools::Socket;
 			using RawSocket = NetTools::RawSocket;
 
-			// TODO: временно, сделать настоящий PackedSocket
-			struct PackedSocket
-			{
-				Socket socket;
-				RawSocket raw_socket;
-			};
-
-			std::vector<Socket> vpn_sockets_;
-			std::vector<Socket> client_sockets_{};
-
-			std::vector<std::thread> socket_threads_{};
-			std::vector<std::thread> response_threads_{};
-			std::vector<std::thread> socket_clients_threads_{};
-
-			std::unordered_map<QVPNServerSocketData, std::pair<Socket, PackedSocket>> response_sockets_;
-
-			QVPNPacketManager packet_manager_;
-
-			PacketPreParser pp_{};
-			PortGenerator pg_{};
-
-			std::mutex m_;
-
 			Logger logger_{};
 
-			using NoNetTcpPacket = QVPN::Core::DataStructures::NoNetPacketTcpView;
-			using NoNetUdpPacket = QVPN::Core::DataStructures::NoNetPacketUdpView;
+			std::string_view user_{};
+			QVPNPacketTransformer<Addr, UByte*> transformer_;
+			PacketPreParser pp_{};
 
-			using NoNetTcpPacketObject = QVPN::Core::DataStructures::NoNetPacketTcpObject;
-			using NoNetUdpPacketObject = QVPN::Core::DataStructures::NoNetPacketUdpObject;
+			Socket user_socket_{};
+			std::unordered_map<QVPNServerSocketData, RawSocket, QVPNServerSocketData_NoServerLocalAddrHasher> response_sockets_{};
 
-			using NoNetDummyPacket = QVPN::Core::DataStructures::NoNetDummyPacketObject;
+			std::shared_mutex m_{};
+
+			NetTools::FilterEngine filter_engine_ = NetTools::create_filter_engine();
+
+		private:
 
 			using IPv4PacketObject = QVPN::Core::DataStructures::Ipv4PacketLittleEndian;
 			using IPv4PacketView = QVPN::Core::DataStructures::Ipv4PacketView;
@@ -2222,8 +2312,6 @@ namespace QVPN
 
 			using DummyTransportPacketObject = QVPN::Core::DataStructures::DummyTransportPacket;
 
-			using QTunnelProxyData = QVPN::Core::DataStructures::QTunnelProxy<Addr>;
-
 			using TCPScheme = QVPN::Core::DataStructures::QTunnelTCPViewScheme;
 			using UDPScheme = QVPN::Core::DataStructures::QTunnelUDPViewScheme;
 
@@ -2237,125 +2325,27 @@ namespace QVPN
 
 			using NetPacketObjectType = std::variant<IPv4PacketObject, DummyNetPacketObject>;
 			using TransportPacketObjectType = std::variant<TCPPacketObject, UDPPacketObject, DummyTransportPacketObject>;
-			using NoNetPacketObjectType = std::variant<NoNetTcpPacketObject, NoNetUdpPacketObject, NoNetDummyPacket>;
 			using FullPacketObjectType = std::variant<FullTcpPacket, FullUdpPacket, FullDummyPacketObject>;
 
-			using BatchPacketsItemView = QVPN::Core::DataStructures::BatchPacketsItemView<Addr>;
+			using IPv4GenStrategy = QVPN::Core::DataStructures::IPv4DefaultGenStrategy;
+			IPv4GenStrategy ip4_strategy{};
 
-		private:
-
-			void clean_threads_()
-			{
-				for (auto it = socket_clients_threads_.begin(); it != socket_clients_threads_.end();)
-				{
-					if (it->joinable())
-					{
-						it->detach();
-						it = socket_clients_threads_.erase(it);
-					}
-					else
-						++it;
-				}
-			}
-
-			const Socket& get_random_vpn_interface() const
-			{
-				std::random_device rd;
-				std::mt19937 gen(rd());
-				std::uniform_int_distribution<UInt> dist(0, vpn_sockets_.size() - 1);
-				return vpn_sockets_[dist(gen)];
-			}
-
-			decltype(auto) add_to_response_socket_map(Socket& response_socket, RawSocket& raw_socket, Socket& shadow_socket, QVPNServerSocketData& remote_key)
+			decltype(auto) add_to_response_socket_map(RawSocket& raw_socket, QVPNServerSocketData& remote_key)
 			{
 				if (!response_sockets_.contains(remote_key))
 				{
-					response_sockets_[remote_key] = std::make_pair<>(response_socket, PackedSocket{ shadow_socket, raw_socket });
+					response_sockets_[remote_key] = raw_socket;
 					logger_.success("Socket added to response map");
 				}
 				return true;
 			}
 
-
-			template <NetProtocol Net, TransportProtocol Transport>
-			bool estabilish_connection(const QTunnelProxyData& data, QVPNServerSocketData& key, RawSocket& socket, Socket& shadow_socket)
+			void connect_to_server_impl_(QVPNServerSocketData& key, const QTunnelProxyData& proxy_data)
 			{
-				std::stringstream ss{};
-				using ConInst = ConnectionInstaller<Net, Transport, RawSocket, Socket, NetTools>;
-				auto res = ConInst::template install_connection<Addr, RawSocket, Socket>(data, key, socket, shadow_socket);
-				if (res.success)
-				{
-					ss << "Connection to (" << socket.get_remote_addr().to_string() << ":" << socket.get_remote_port() << " succesfully estabilished.";
-					logger_.success(ss.view());
-				}
-				else
-				{
-					ss << "Cannot connect to (" << socket.get_remote_addr().to_string() << ":" << socket.get_remote_port() << ". Error #" << res.status;
-					logger_.fail(ss.view());
-				}
-				return res.success;
-			}
-
-			bool connection_wrapper_transport_ipv4(const QTunnelProxyData& data, QVPNServerSocketData& key, RawSocket& socket, Socket& shadow_socket)
-			{
-				auto t_proto = data.get_transport_proto();
-				switch (t_proto)
-				{
-				case TransportProtocol::TCP:
-					return estabilish_connection<IPv4, TCP>(data, key, socket, shadow_socket);
-					break;
-				case TransportProtocol::UDP:
-					return estabilish_connection<IPv4, UDP>(data, key, socket, shadow_socket);
-					break;
-				default:
-					break;
-				}
-				return false;
-			}
-
-			bool connection_wrapper_transport_ipv6(const QTunnelProxyData& data, QVPNServerSocketData& key, RawSocket& socket, Socket& shadow_socket)
-			{
-				return false;
-			}
-
-			bool connection_wrapper_net(const QTunnelProxyData& data, QVPNServerSocketData& key, RawSocket& socket, Socket& shadow_socket)
-			{
-				auto net_p = data.get_net_proto();
-				switch (net_p)
-				{
-				case NetProtocol::IPv4:
-					return connection_wrapper_transport_ipv4(data, key, socket, shadow_socket);
-					break;
-				case NetProtocol::IPv6:
-					return connection_wrapper_transport_ipv6(data, key, socket, shadow_socket);
-					break;
-				default:
-					return false;
-					break;
-				}
-			}
-
-			void install_connection_by_protocols(const QTunnelProxyData& data, QVPNServerSocketData& key, RawSocket& socket, Socket& shadow_socket)
-			{
-				bool con = false;
-				while (!con)
-				{
-					con = connection_wrapper_net(data, key, socket, shadow_socket);
-				}
-			}
-
-			void connect_to_server_impl_(Socket& response_socket, QVPNServerSocketData& key, std::unordered_map<QVPNServerSocketData, PackedSocket, QVPNServerSocketData_NoServerLocalAddrHasher>& sock_map, const QTunnelProxyData& proxy_data)
-			{
-				// TODO: ПРОБЛЕМА В ТОМ ЧТО КЛИЕНТ ОТПРАВЛЯЕТ RST, ТАК КАК ЕМУ ПРИХОДИТ SYN-ACK, А RAW СОКЕТ НЕ РЕГИСТРИРУЕТ В TCP СТЕКЕ, ПОЭТОМУ ЛИБО РАЗОБРАТЬСЯ С DUMMY SOCKET, ЛИБО ПРАВИЛА ДЛЯ IPTABLES + IPSET
-				// iptables -A OUTPUT -p tcp --tcp-flags RST RST --dport <ВАШ_ПОРТ> -j DROP
-				// iptables -L OUTPUT -n --line-numbers
-				// TODO: доделать ipset + разобраться почему не доходит до клиента
-				// TODO: проблема с пересозданием сокетов из-за key, возможно она решена?
 				std::stringstream ss{};
 				auto raw_socket = NetTools::create_raw_socket(key.remote_addr.get_addr_family(), key.transport_proto);
-				auto shadow_socket = NetTools::create_socket(key.remote_addr.get_addr_family(), key.transport_proto);
-
-				QVPNSocketSettings settings(true, 1'000'000, false); // ip_hrdincl, timeout (nano secs), tcp_no_delay
+				// TODO: попробовать переработать настройки
+				QVPNSocketSettings settings(true, 100, false); // ip_hrdincl, timeout (nano secs), tcp_no_delay
 				logger_.info("Applied settings to raw socket");
 				raw_socket.apply_settings(settings);
 
@@ -2366,29 +2356,7 @@ namespace QVPN
 					return;
 				}
 
-				/*
-				auto bind_res = raw_socket.bind(NetAddr{}, key.local_port); // NetAddr{} - IN6ADDR_ANY
-
-				if (!bind_res.success)
-				{
-					logger_.fail("Failed bind socket to port {}. Error #{}", key.local_port, bind_res.status);
-					return;
-				}
-				logger_.success("(connect_to_server_impl_) Socket successfully binded to port {}", key.local_port);
-				*/
 				auto res = raw_socket.connect(key.remote_addr, key.remote_port);
-
-
-				key.server_local_addr = raw_socket.get_local_addr();
-
-				auto it = sock_map.find(key);
-				if (it != sock_map.end())
-				{
-					return;
-				}
-
-				auto s_filter = NetTools::create_socket_filter(key);
-				raw_socket.filter(s_filter);
 
 				if (!res.success)
 				{
@@ -2397,23 +2365,32 @@ namespace QVPN
 					return;
 				}
 
+				key.server_local_addr = raw_socket.get_local_addr();
+
+				auto it = response_sockets_.find(key);
+				if (it != response_sockets_.end())
+				{
+					logger_.warning("Socket already created");
+					return;
+				}
+
+				auto s_filter = NetTools::create_socket_filter(key);
+				//raw_socket.filter(s_filter);
+				filter_engine_.set_filter(s_filter, raw_socket);
+
+
+
 				ss << "Socket from (" << key.client_local_addr.to_string() << ":" << key.local_port << "/" << key.server_local_addr.to_string() << ":" << key.local_port << ") to (" << key.remote_addr.to_string() << ":" << key.remote_port << ") created and connected.";
 				logger_.success(ss.str());
 
-				//install_connection_by_protocols(proxy_data, key, raw_socket, shadow_socket);
-				add_to_response_socket_map(response_socket, raw_socket, shadow_socket, key);
-
-				PackedSocket p_socket{ shadow_socket, raw_socket };
-
-				sock_map[key] = p_socket;
+				add_to_response_socket_map(raw_socket, key);
 			}
 
-			void connect_if_not_to_server(Socket& response_socket, QVPNServerSocketData& key, std::unordered_map<QVPNServerSocketData, PackedSocket, QVPNServerSocketData_NoServerLocalAddrHasher>& sock_map, const QTunnelProxyData& proxy_data)
+			void connect_if_not_to_server(QVPNServerSocketData& key, const QTunnelProxyData& proxy_data)
 			{
-				if (!sock_map.contains(key))
+				if (!response_sockets_.contains(key))
 				{
-					logger_.warning("No socket by the key [{}]. Create new", key.to_friendly_view());
-					connect_to_server_impl_(response_socket, key, sock_map, proxy_data);
+					connect_to_server_impl_(key, proxy_data);
 				}
 			}
 
@@ -2511,37 +2488,6 @@ namespace QVPN
 				}
 			}
 
-			NoNetPacketObjectType generate_packet_with_transport_layer(const QTunnelProxyData& data, TransportPacketObjectType& transport, UByte* begin, UByte* end)
-			{
-				auto t_proto = data.get_transport_proto();
-
-				switch (t_proto)
-				{
-				case TCP:
-					return std::visit([&](auto& t)
-						{
-							auto view = t.to_view();
-							auto [b, e] = view.to_bytes();
-							return NoNetTcpPacketObject(b, e, begin, end);
-						},
-						transport);
-					break;
-				case UDP:
-					return std::visit([&](auto& t)
-						{
-							auto view = t.to_view();
-							auto [b, e] = view.to_bytes();
-							return NoNetUdpPacketObject(b, e, begin, end);
-						},
-						transport);
-					break;
-				default:
-					return NoNetDummyPacket(begin, end);
-					break;
-				}
-			}
-
-
 			FullPacketObjectType generate_sender_packet(const QTunnelProxyData& data, QVPNServerSocketData& key, UByte* begin, UByte* end)
 			{
 				auto packet_data_size = static_cast<UShort>(std::distance(begin, end));
@@ -2559,49 +2505,29 @@ namespace QVPN
 				return packet;
 			}
 
-			NoNetPacketObjectType generate_sender_no_net_packet(const QTunnelProxyData& data, QVPNServerSocketData& key, UByte* begin, UByte* end)
-			{
-				auto t_header = generate_transport_header(data, key);
-				auto t_size = std::visit([](auto& t) { return t.get_transport_length(); }, t_header);
-				auto full_size = t_size + std::distance(begin, end);
-				const auto src = key.server_local_addr;
-				const auto dst = data.get_dst_addr();
-				auto packet = generate_packet_with_transport_layer(data, t_header, begin, end);
 
-				std::visit([&](auto& p) { p.recalculate_checksums(src, dst, full_size); }, packet);
-				return packet;
-			}
-
-
-			bool vpn_request_loop_iteration(std::shared_ptr<Socket> client_socket, std::unordered_map<QVPNServerSocketData, PackedSocket, QVPNServerSocketData_NoServerLocalAddrHasher>& sock_map, Stats& stats, std::string_view user)
+			bool request_loop_iteration(Stats& stats)
 			{
 				std::stringstream ss{};
-				std::stringstream ss1{};
 
-				ss1 << std::this_thread::get_id();
-
-				logger_.info("Waiting for packet from client {}:{}. Thread id: {}", (*client_socket).get_remote_addr().to_string(), (*client_socket).get_remote_port(), ss1.str());
-				auto receive_data = (*client_socket).template safe_recv<TLS13_Record>();
+				m_.lock_shared();
+				logger_.info("Waiting for packet from client {}:{}.", user_socket_.get_remote_addr().to_string(), user_socket_.get_remote_port());
+				auto receive_data = user_socket_.template safe_recv<TLS13_Record>();
 
 				const auto& status = receive_data.get_status();
 
 				if (!status.success)
 				{
-					auto err_data = std::format("Failed to receive bytes from {}:{}. Error {}", (*client_socket).get_remote_addr().to_string(), (*client_socket).get_remote_port(), status.status);
-					logger_.fail(err_data);
+					logger_.fail("Failed to receive bytes from {}:{}. Error {}", user_socket_.get_remote_addr().to_string(), user_socket_.get_remote_port(), status.status);
 					return true;
 				}
-
+				m_.unlock_shared();
 				auto [bb, be] = receive_data.to_bytes();
 				auto size = std::distance(bb, be);
 
-				//ss.str("");
-				//ss << "Received " << size << " bytes from (" << client_socket->get_remote_addr().to_string() << ":" << client_socket->get_remote_port() << ").";
-				//logger_.info(ss.view());
-
 				auto num = receive_data.get_objects_num();
 
-				auto num_data = std::format("Received {} object(s) from safe recv", num); // TODO: разобраться с safe_recv, откуда берутся 5 пакетов вместо 3? и почему приходит RST?
+				auto num_data = std::format("Received {} object(s) from safe recv", num);
 				logger_.success(num_data);
 
 				ObjectsBuffer buffer{};
@@ -2612,14 +2538,11 @@ namespace QVPN
 				for (size_t i = 0; i < num; i++)
 				{
 					auto [data_b, data_e] = receive_data.get_object_bytes(i);
-					auto decoded_data = decode_data(data_b, data_e);
+					auto decoded_data = transformer_.decode_data(data_b, data_e); // ???? как что
 
 					if (!decoded_data.has_value())
 					{
-						ss.str("");
-						ss << "Part of splitted or corrupted packet received.";
-						logger_.info(ss.view());
-						//return true;
+						logger_.info("Part of splitted or corrupted packet received.");
 						continue;
 					}
 
@@ -2627,17 +2550,17 @@ namespace QVPN
 					// inverted proxy data
 					QTunnelProxyData proxy_data = decoded_data->create_and_inverse_addrs(*decoded_data);
 
-					QVPNServerSocketData key{ // TODO: вот тут key постоянно обновляется
+					QVPNServerSocketData key{
 						decoded_data->get_net_proto(), decoded_data->get_transport_proto(), decoded_data->get_src_addr(), Addr{},
 						decoded_data->get_src_port(), decoded_data->get_dst_addr(), decoded_data->get_dst_port()
 					};
 
-					connect_if_not_to_server(*client_socket, key, sock_map, original_proxy_data);
+					connect_if_not_to_server(key, original_proxy_data);
 					auto [b, e] = decoded_data->get_raw_data();
 					auto inf = std::format("Received data size = {}", std::distance(b, e));
 					logger_.info(inf);
 
-					if (!sock_map.contains(key))
+					if (!response_sockets_.contains(key))
 					{
 						ss.str("");
 						ss << "Error while creating socket to destination.";
@@ -2646,14 +2569,14 @@ namespace QVPN
 					}
 
 					//auto& server_socket = sock_map[key].raw_socket;
-					send_socket = &sock_map[key].raw_socket;
+					send_socket = &response_sockets_[key];
 					key.server_local_addr = send_socket->get_local_addr();
 
 					//
 					auto packet = generate_sender_packet(original_proxy_data, key, b, e);
 					//auto packet = generate_sender_no_net_packet(original_proxy_data, key, b, e);
 
-					std::visit([](auto& p) { std::cout << "Send (raw)" << std::endl << p.to_packet_friendly_view() << std::endl; }, packet);
+					std::visit([this](auto& p) { logger_.simple_print(p.to_packet_friendly_view()); }, packet);
 
 
 					auto [res_b, res_e] = std::visit([](auto& p)
@@ -2661,35 +2584,16 @@ namespace QVPN
 							return p.bytes();
 						}, packet);
 
-					//res_packets.insert(res_packets.end(), res_b, res_e);
 					buffer.add_object(res_b, res_e);
-
-					/*
-					auto send_status = server_socket.send(res_b, res_e); // TODO: добавить send_mmsg
-
-					if (!send_status.success)
-					{
-						ss.str("");
-						ss << "Error while sending packet to (" << server_socket.get_remote_addr().to_string() << ":" << server_socket.get_remote_port() << "). Error " << send_status.status << ". (Data size = )" << std::distance(res_b, res_e);
-						logger_.fail(ss.view());
-						return true;
-					}
-					*/
 					auto send_size = std::distance(res_b, res_e);
 
-					//ss.str("");
-					//ss << "Sended (raw) " << send_size << " bytes to " << server_socket.get_remote_addr().to_string() << ":" << server_socket.get_remote_port() << " from " << server_socket.get_local_addr().to_string() << ":" << server_socket.get_local_port();
-					//logger_.info(ss.view());
-
+					/*
 					auto reset = std::visit([](auto& p) { return p.is_reset_connection_packet(); }, packet);
 					if (reset)
 					{
 						sockets_to_delete.push_back(key);
-						//drop_response_socket_(key);
-						//logger_.info("Connection ({}:{}) reset.", key.remote_addr.to_string(), key.remote_port);
-						//return true;
 					}
-
+					*/
 					// statistics
 					////
 					NetProtocol net_proto = proxy_data.get_net_proto();
@@ -2705,13 +2609,13 @@ namespace QVPN
 
 					QVPNSocketData socket_data{ net_proto, transport_proto, src, src_port, dst, dst_port };
 
-					UserStatisticData stats_data(user, socket_data, data_size, traffic_type);
+					UserStatisticData stats_data(user_, socket_data, data_size, traffic_type);
 					//stats.add_user_stats(stats_data);
 				}
 
-
-				send_socket->safe_send_mmsg(buffer);
-
+				m_.lock_shared();
+				send_socket->safe_send_mmsg(buffer, NetTools::SocketFlags::SF_MSG_NOSIGNAL); 
+				m_.unlock_shared();
 				for (size_t i = 0; i < sockets_to_delete.size(); i++)
 				{
 					auto& key = sockets_to_delete[i];
@@ -2723,13 +2627,341 @@ namespace QVPN
 				return true;
 			}
 
+			void request_loop(Stats& stats)
+			{
+				std::stringstream ss{};
+				ss << "QTunnel from (" << user_socket_.get_remote_addr().to_string() << ":" << user_socket_.get_remote_port() << ") initialized";
+				logger_.success(ss.view());
+
+
+				bool status = true;
+				while (status)
+				{
+					status = request_loop_iteration(stats);
+				}
+
+				ss.str("");
+				ss << "QTunnel from (" << user_socket_.get_remote_addr().to_string() << ":" << user_socket_.get_remote_port() << ") closed";
+				logger_.warning(ss.view());
+
+				user_socket_.close_socket();
+				user_socket_.disconnect();
+			}
+
+			auto response_loop_iteration(RawSocket& raw_socket, const QVPNServerSocketData& key, ReceiveDataEx& rd_ex)
+			{
+				std::vector<BatchPacketsItemView> res_packets{};
+
+				bool r = false;
+				auto obj_num = rd_ex.get_objects_num();
+				res_packets.reserve(obj_num);
+
+				for (size_t i = 0; i < obj_num; i++)
+				{
+					auto [b, e] = rd_ex.get_object(i);
+
+					auto response = pp_.pre_parse(b, e);
+					
+					std::visit([this](auto& p) { logger_.simple_print("Received(raw)\n{}", p.to_packet_friendly_view()); }, response);
+
+					auto proto_data = std::visit([](auto& p) { return p.collect_proto_data(); }, response);
+
+					QTunnelProxyData new_proxy_data = std::visit([&proto_data, &key](auto& p)
+						{
+							auto net = p.get_protocol_version();
+							auto transport = p.get_transport_protocol();
+							auto src = p.get_src_addr();
+							auto src_port = p.get_src_port();
+							auto& dst = key.client_local_addr;
+							auto dst_port = key.local_port;
+							return QTunnelProxyData(net, transport, src, src_port, dst, dst_port, std::move(proto_data));
+						}
+					, response);
+
+					auto [data_b, data_e] = std::visit([](auto& p) { return p.get_payload(); }, response);
+
+					auto send_size = std::distance(data_b, data_e);
+
+					r |= std::visit([](auto& p) { return p.is_reset_connection_packet(); }, response);
+					res_packets.emplace_back(new_proxy_data, data_b, data_e);
+				}
+				transformer_.template encode_and_send<Socket>(user_socket_, res_packets.data(), res_packets.data() + res_packets.size());
+
+				return r;
+			}
+
+			void response_loop()
+			{
+				std::unordered_map<QVPNSocketData, int> socket_num_tries{};
+				int default_num_tries = 10;
+				std::vector<QVPNServerSocketData> keys_to_delete{};
+				while (true)
+				{
+					// TODO: возможно стоит переделать цикл на создание корутин с циклом под каждый сокет (не под итерацию)
+					for (auto it = response_sockets_.begin(); it != response_sockets_.end(); ++it)
+					{
+						bool drop = false;
+						auto res = m_.try_lock_shared();
+						if (!res)
+							continue;
+						auto& [key, val] = *it;
+						auto& sock = val;
+
+						logger_.warning("Waiting response (raw) from {}:{}", sock.get_remote_addr().to_string(), sock.get_remote_port());
+
+						auto rd_ex = sock.recv_mmsg();
+
+						auto& status = rd_ex.get_status();
+						if (status.success)
+						{
+							drop = response_loop_iteration(sock, key, rd_ex);
+						}
+						else
+						{
+							std::stringstream ss{};
+							ss.str("");
+							auto& status = rd_ex.get_status();
+							ss << "Cannot receive (raw) packet from (" << sock.get_remote_addr().to_string() << ":" << sock.get_remote_port() <<
+								"). Error #" << status.status << " (" << strerror(status.status) << ") [resp socket pool = " << response_sockets_.size() << "]";
+							logger_.fail(ss.view());
+						}
+						m_.unlock_shared();
+						if (drop)
+							keys_to_delete.push_back(key);
+						
+
+					}
+
+					for (size_t i = 0; i < keys_to_delete.size(); i++)
+					{
+						drop_response_socket_(keys_to_delete[i]);
+					}
+					keys_to_delete.clear();
+				}
+			}
+
+			void drop_response_socket_(const QVPNServerSocketData& key)
+			{
+				std::unique_lock<std::shared_mutex> lk{ m_ };
+				auto& sock = response_sockets_[key];
+				auto& raw_sock = sock;
+				filter_engine_.delete_filter(raw_sock);
+				raw_sock.close_socket();
+				response_sockets_.erase(key);
+				logger_.warning("Socket to {}:{} dropped. Sockets count = {}", key.remote_addr.to_string(), key.remote_port, response_sockets_.size());
+			}
+
+			auto drop_response_socket_(const QVPNServerSocketData& key, auto it)
+			{
+				std::unique_lock<std::shared_mutex> lk{ m_ };
+				auto& sock = response_sockets_[key];
+				auto& raw_sock = sock;
+				filter_engine_.delete_filter(raw_sock);
+				raw_sock.close_socket();
+				auto iter = response_sockets_.erase(it);
+				logger_.warning("Socket to {}:{} dropped. Sockets count = {}", key.remote_addr.to_string(), key.remote_port, response_sockets_.size());
+				return iter;
+			}
+
+		public:
+
+			ServerUserHandle()
+				: user_{}, user_socket_{}, transformer_{}
+			{
+				
+			}
+
+			ServerUserHandle(const ServerUserHandle& other)
+			{
+	
+				user_ = other.user_;
+				user_socket_ = other.user_socket_;
+				transformer_ = other.transformer_;
+				filter_engine_ = other.filter_engine_;
+			}
+
+			ServerUserHandle& operator=(const ServerUserHandle& other)
+			{
+				
+				user_ = other.user_;
+				user_socket_ = other.user_socket_;
+				transformer_ = other.transformer_;
+				filter_engine_ = other.filter_engine_;
+				return *this;
+			}
+
+			ServerUserHandle(ServerUserHandle&& other) noexcept
+			{
+				
+				user_ = std::move(other.user_);
+				user_socket_ = std::move(other.user_socket_);
+				transformer_ = std::move(other.transformer_);
+				filter_engine_ = std::move(other.filter_engine_);
+			}
+
+			ServerUserHandle& operator=(ServerUserHandle&& other) noexcept
+			{
+				
+				user_ = std::move(other.user_);
+				user_socket_ = std::move(other.user_socket_);
+				transformer_ = std::move(other.transformer_);
+				filter_engine_ = std::move(other.filter_engine_);
+				return *this;
+			}
+
+			ServerUserHandle(std::string_view user, Socket&& user_socket, QVPNLayersSettings<UByte*, Addr>& settings)
+				: transformer_(settings)
+			{
+				
+				user_ = user;
+				user_socket_ = std::move(user_socket);
+			}
+
+			void init()
+			{
+				auto res = filter_engine_.init();
+				if (!res)
+					logger_.important_fail("Cannot init filter engine for {}", user_);
+			}
+
+			void start_request_loop(Stats& stats)
+			{
+				std::thread([this, &stats]() { request_loop(stats); }).detach();
+			}
+
+			void start_response_loop()
+			{
+				std::thread([this]() { response_loop(); }).detach();
+			}
+
+			void close()
+			{
+				filter_engine_.close();
+				user_socket_.close();
+			}
+
+		};
+
+
+		template <std::random_access_iterator Iter, QVPN::Core::is_addr Addr, class NetTools, is_database_adapter Database, is_statistic_adapter Stats, is_logger Logger, QVPN::Core::QVPNServerWorkMode work_mode>
+			requires is_net_tools<NetTools, Addr>
+		class QVPNServerDriver
+		{
+
+		};
+
+		// vpn spec
+		template <std::random_access_iterator Iter, QVPN::Core::is_addr Addr, class NetTools, is_database_adapter Database, is_statistic_adapter Stats, is_logger Logger>
+			requires is_net_tools<NetTools>
+		class QVPNServerDriver<Iter, Addr, NetTools, Database, Stats, Logger, QVPN::Core::QVPNServerWorkMode::SERVER_VPN>
+		{
+		private:
+
+
+			using TLS13_Record = QVPN::Core::DataStructures::TLS13_RecordLittleEndian;
+			using TLS13_RecordGenStrategy = QVPN::Core::DataStructures::TLS13_DefaultRecordGenerationStrategy;
+
+			using TLS13_Message = QVPN::Core::DataStructures::TLS13_MessageLittleEndian;
+
+			using TLS13_ServerHello = QVPN::Core::DataStructures::TLS13_ServerHelloPacketLittleEndian;
+			using TLS13_DefaultServerHelloGenStrategy = QVPN::Core::DataStructures::TLS13_DefaultServerHelloGenerationStrategy;
+
+			using TLS13_RecordView = QVPN::Core::DataStructures::TLS13_RecordView;
+			using TLS13_MessageView = QVPN::Core::DataStructures::TLS13_MessageView;
+			using TLS13_ServerHelloView = QVPN::Core::DataStructures::TLS13_ServerHelloPacketView;
+			using TLS13_ClientHelloView = QVPN::Core::DataStructures::TLS13_ClientHelloPacketView;
+
+			using TLS13_AppData = QVPN::Core::DataStructures::TLS13_ApplicationDataLittleEndian;
+
+			using IPv4GenStrategy = QVPN::Core::DataStructures::IPv4DefaultGenStrategy;
+
+			using NetRule = NetTools::NetRule;
+
+			IPv4GenStrategy ip4_strategy{};
+
+			QVPNServerSettings_<Iter> settings_;
+
+			using Socket = NetTools::Socket;
+			using RawSocket = NetTools::RawSocket;
+
+
+			NetRule net_rule_ = NetTools::create_net_rule();
+
+			std::vector<Socket> vpn_sockets_;
+			
+			using UserHandle = ServerUserHandle<NetTools, Addr, Logger, Stats>;
+
+			QVPNPacketTransformer<Addr, Iter> transformer_;
+			std::unordered_map<std::string_view, UserHandle> user_handles_{};
+
+			PacketPreParser pp_{};
+			PortGenerator pg_{};
+
+			std::shared_mutex m_;
+
+			Logger logger_{};
+
+			using NoNetTcpPacket = QVPN::Core::DataStructures::NoNetPacketTcpView;
+			using NoNetUdpPacket = QVPN::Core::DataStructures::NoNetPacketUdpView;
+
+			using NoNetTcpPacketObject = QVPN::Core::DataStructures::NoNetPacketTcpObject;
+			using NoNetUdpPacketObject = QVPN::Core::DataStructures::NoNetPacketUdpObject;
+
+			using NoNetDummyPacket = QVPN::Core::DataStructures::NoNetDummyPacketObject;
+
+			using IPv4PacketObject = QVPN::Core::DataStructures::Ipv4PacketLittleEndian;
+			using IPv4PacketView = QVPN::Core::DataStructures::Ipv4PacketView;
+
+			using DummyNetPacketObject = QVPN::Core::DataStructures::DummyNetPacket;
+
+			using IPv6PacketObject = IPv4PacketObject;
+
+			using TCPPacketObject = QVPN::Core::DataStructures::TcpPacketLittleEndian;
+			using TCPPacketView = QVPN::Core::DataStructures::TcpPacketView;
+
+			using UDPPacketObject = QVPN::Core::DataStructures::UdpPacketLittleEndian;
+			using UDPPacketView = QVPN::Core::DataStructures::UdpPacketView;
+
+			using DummyTransportPacketObject = QVPN::Core::DataStructures::DummyTransportPacket;
+
+			using QTunnelProxyData = QVPN::Core::DataStructures::QTunnelProxy<Addr>;
+
+			using TCPScheme = QVPN::Core::DataStructures::QTunnelTCPViewScheme;
+			using UDPScheme = QVPN::Core::DataStructures::QTunnelUDPViewScheme;
+
+			using FullTcpPacket = QVPN::Core::DataStructures::Ipv4TcpPacket;
+			using FullUdpPacket = QVPN::Core::DataStructures::Ipv4UdpPacket;
+
+			using FullDummyPacketObject = QVPN::Core::DataStructures::DummyFullPacket;
+
+			template <TransportProtocol Proto>
+			using SchemeAdapter = QVPN::Core::DataStructures::QTunnelTransportSchemeAdapter<Proto>;
+
+			using NetPacketObjectType = std::variant<IPv4PacketObject, DummyNetPacketObject>;
+			using TransportPacketObjectType = std::variant<TCPPacketObject, UDPPacketObject, DummyTransportPacketObject>;
+			using NoNetPacketObjectType = std::variant<NoNetTcpPacketObject, NoNetUdpPacketObject, NoNetDummyPacket>;
+			using FullPacketObjectType = std::variant<FullTcpPacket, FullUdpPacket, FullDummyPacketObject>;
+
+			using BatchPacketsItemView = QVPN::Core::DataStructures::BatchPacketsItemView<Addr>;
+
+		private:
+
+
+			const Socket& get_random_vpn_interface() const
+			{
+				std::random_device rd;
+				std::mt19937 gen(rd());
+				std::uniform_int_distribution<UInt> dist(0, vpn_sockets_.size() - 1);
+				return vpn_sockets_[dist(gen)];
+			}
+			
 			void process_socket_(std::shared_ptr<Socket> client_socket, Stats& stats, std::string_view user)
 			{
 				std::stringstream ss{};
 				ss << "QTunnel from (" << client_socket->get_remote_addr().to_string() << ":" << client_socket->get_remote_port() << ") initialized";
 				logger_.success(ss.view());
 
-				std::unordered_map<QVPNServerSocketData, PackedSocket, QVPNServerSocketData_NoServerLocalAddrHasher> socket_map{};
+				std::unordered_map<QVPNServerSocketData, RawSocket, QVPNServerSocketData_NoServerLocalAddrHasher> socket_map{};
 				bool status = true;
 				while (status)
 				{
@@ -2749,10 +2981,8 @@ namespace QVPN
 			{
 				std::stringstream ss{};
 				ss << "QVPN Server started on " << socket.get_local_addr().to_string() << ":" << socket.get_local_port();
-				logger_.success(ss.view());
+				logger_.important_success(ss.view());
 				ss.str("");
-
-				// TODO: сделать логер отдельными функциями
 
 				while (true)
 				{
@@ -2761,7 +2991,7 @@ namespace QVPN
 					{
 						TLS13_RecordGenStrategy rec_strategy{};
 						TLS13_DefaultServerHelloGenStrategy strategy{};
-
+						
 						auto client_socket = socket.template accept<Addr>(); // TODO: заменить на общую функцию для tcp и udp
 
 						QVPNSocketSettings settings(false, 0, true);
@@ -2770,7 +3000,7 @@ namespace QVPN
 
 						std::stringstream ss_ac{};
 						ss_ac << "Accepting connnection from (" << client_socket.get_remote_addr().to_string() << ":" << client_socket.get_remote_port() << ")";
-						logger_.warning(ss_ac.view());
+						logger_.important_warning(ss_ac.view());
 
 						auto receive_data = client_socket.receive();
 						auto& status = receive_data.status;
@@ -2834,6 +3064,7 @@ namespace QVPN
 						std::string_view user(reinterpret_cast<char*>(d_b + offset), reinterpret_cast<char*>(d_b + user_size + offset));
 						offset += user_size;
 
+						// TODO: ПЕРЕДЕЛАТЬ НА ДРУГУЮ ДБ ДЛЯ ЮЗЕРА
 						if (!database.check_user(user)) //TODO: изменить поведение на отправку HTTP
 						{
 							logger_auth_fail(client_socket);
@@ -2850,9 +3081,10 @@ namespace QVPN
 						if (res.success)
 						{
 							logger_auth_success(client_socket);
-							std::shared_ptr<Socket> c_sock = std::make_shared<Socket>(std::move(client_socket));
-							//auto t = std::thread([this, c_sock, &stats, &user]() { process_socket_(c_sock, stats, user); });
-							std::thread([this, c_sock, &stats, &user]() { process_socket_(c_sock, stats, user); }).detach();
+							user_handles_.emplace(std::piecewise_construct, std::forward_as_tuple(user), std::forward_as_tuple(user, std::move(client_socket), settings_));
+							user_handles_[user].init();
+							user_handles_[user].start_request_loop(stats);
+							user_handles_[user].start_response_loop();
 						}
 						else
 						{
@@ -2864,106 +3096,6 @@ namespace QVPN
 
 					}
 				}
-				clean_threads_();
-			}
-
-			auto vpn_response_loop_iteration(auto it, RawSocket& raw_socket, Socket& socket, const QVPNServerSocketData& key, ReceiveDataEx& rd_ex)
-			{
-				std::vector<BatchPacketsItemView> res_packets{};
-
-				bool r = false;
-				auto obj_num = rd_ex.get_objects_num();
-				res_packets.reserve(obj_num);
-
-				for (size_t i = 0; i < obj_num; i++)
-				{
-					auto [b, e] = rd_ex.get_object(i);
-
-					auto response = pp_.pre_parse(b, e);
-					std::visit([](auto& p) { std::cout << "Received (raw)" << std::endl << p.to_packet_friendly_view() << std::endl; }, response);
-
-					auto proto_data = std::visit([](auto& p) { return p.collect_proto_data(); }, response);
-
-					QTunnelProxyData new_proxy_data = std::visit([&proto_data, &key, &socket](auto& p)
-						{
-							auto net = p.get_protocol_version();
-							auto transport = p.get_transport_protocol();
-							auto src = p.get_src_addr();
-							auto src_port = p.get_src_port();
-							auto& dst = key.client_local_addr;
-							auto dst_port = key.local_port;
-							return QTunnelProxyData(net, transport, src, src_port, dst, dst_port, std::move(proto_data));
-						}
-					, response);
-
-					auto [data_b, data_e] = std::visit([](auto& p) { return p.get_payload(); }, response);
-
-					auto send_size = std::distance(data_b, data_e);
-
-					r |= std::visit([](auto& p) { return p.is_reset_connection_packet(); }, response);
-					res_packets.emplace_back(new_proxy_data, data_b, data_e);
-				}
-				encode_and_send(socket, res_packets.data(), res_packets.data() + res_packets.size());
-
-				if (r)
-					return drop_response_socket_(key, it);
-
-				return ++it;
-			}
-
-			void listen_response_sockets_()
-			{
-				std::unordered_map<QVPNSocketData, int> socket_num_tries{};
-				int default_num_tries = 10;
-				while (true)
-				{
-					for (auto it = response_sockets_.begin(); it != response_sockets_.end();)
-					{
-						auto [key, val] = *it;
-						auto [resp_sock, sock] = val;
-
-						auto rd_ex = sock.raw_socket.recv_mmsg();
-						auto& status = rd_ex.get_status();
-						if (status.success)
-						{
-							it = vpn_response_loop_iteration<>(it, sock.raw_socket, resp_sock, key, rd_ex);
-						}
-						else
-						{
-							std::stringstream ss{};
-							ss.str("");
-							auto& status = rd_ex.get_status();
-							ss << "Cannot receive (raw) packet from (" << sock.raw_socket.get_remote_addr().to_string() << ":" << sock.raw_socket.get_remote_port() <<
-								"). Error #" << status.status << " (" << strerror(status.status) << ") [resp socket pool = " << response_sockets_.size() << "]";
-							logger_.fail(ss.view());
-							++it;
-						}
-					}
-				}
-
-			}
-
-			void drop_response_socket_(const QVPNServerSocketData& key)
-			{
-				std::unique_lock<std::mutex> lk{ m_ };
-				auto& [_, sock] = response_sockets_[key];
-				auto& raw_sock = sock.raw_socket;
-				raw_sock.shutdown();
-				raw_sock.close_socket();
-				response_sockets_.erase(key);
-				logger_.warning("Socket to {}:{} dropped. Sockets count = {}", key.remote_addr.to_string(), key.remote_port, response_sockets_.size());
-			}
-
-			auto drop_response_socket_(const QVPNServerSocketData& key, auto it)
-			{
-				std::unique_lock<std::mutex> lk{ m_ };
-				auto& [_, sock] = response_sockets_[key];
-				auto& raw_sock = sock.raw_socket;
-				raw_sock.shutdown();
-				raw_sock.close_socket();
-				auto iter = response_sockets_.erase(it);
-				logger_.warning("Socket to {}:{} dropped. Sockets count = {}", key.remote_addr.to_string(), key.remote_port, response_sockets_.size());
-				return iter;
 			}
 
 			void logger_auth_fail(Socket& socket)
@@ -2971,11 +3103,6 @@ namespace QVPN
 				std::stringstream ss{};
 				ss << "Authorization failed from (" << socket.get_remote_addr().to_string() << ":" << socket.get_remote_port() << ")";
 				logger_.fail(ss.view());
-
-				ss.str("");
-
-				ss << "Connection from (" << socket.get_remote_addr().to_string() << ":" << socket.get_remote_port() << ") closed";
-				logger_.info(ss.view());
 			}
 
 			void logger_auth_success(Socket& socket)
@@ -2992,10 +3119,14 @@ namespace QVPN
 			using DataIterator = Iter;
 
 			QVPNServerDriver(QVPNServerSettings_<Iter> settings)
-				: settings_(std::move(settings))
+				: settings_(std::move(settings)), transformer_(settings_)
 			{
-				logger_.simple_info(settings_.get_server_settings_info());
-				logger_.info("Starting QVPN Server Driver...");
+				logger_.important_print(settings_.get_server_settings_info());
+				logger_.important_info("Starting QVPN Server Driver...");
+
+				net_rule_.delete_rule();
+				net_rule_.create_rule();
+
 				auto [b, e] = settings_.get_addrs();
 				std::stringstream ss{};
 				for (auto& i = b; b < e; ++i)
@@ -3004,29 +3135,32 @@ namespace QVPN
 					if (!sock.is_valid())
 					{
 						auto err = std::format("Cannot create socket");
-						logger_.fail(err);
+						logger_.important_fail(err);
 						continue;
 					}
 
 					auto b_res = sock.bind(i->get_ip_address(), i->get_port());
 					if (!b_res.success)
 					{
-						auto err_str = std::format("Failed to bind socket to ({}:{})", i->get_ip_address().to_string(), i->get_port());
-						perror(err_str.c_str());
+						auto err_str = std::format("Failed to bind socket to ({}:{}). Error: {}", i->get_ip_address().to_string(), i->get_port(), b_res.status);
+						logger_.important_fail(err_str);
 						continue;
 					}
 
+					net_rule_.add_data_to_rule(i->get_ip_address());
+
 					ss << "Init socket on " << sock.get_local_addr().to_string() << ":" << sock.get_local_port() << "(" << QVPNVerboser::transport_verbose(i->get_transport_proto()) << ")";
-					logger_.success(ss.str());
+					logger_.important_success(ss.str());
 					ss.clear();
 
 					QVPNVerboser::register_addr_verbose(i->get_ip_address(), "QTunnel host");
 					vpn_sockets_.emplace_back(std::move(sock));
 				}
+
 				if (vpn_sockets_.size() > 0)
-					logger_.success("QVPN Server Driver successfully started.");
+					logger_.important_success("QVPN Server Driver successfully started.");
 				else
-					logger_.fail("Failed to start QVPN Server Driver. No sockets provided.");
+					logger_.important_fail("Failed to start QVPN Server Driver. No sockets provided.");
 			}
 
 			template <is_database_adapter DB>
@@ -3034,13 +3168,8 @@ namespace QVPN
 			{
 				for (auto& s : vpn_sockets_)
 				{
-					//auto t = std::thread([this, &s, &database, &stats]() { listen_and_connect_socket_(s, database, stats); });
-					//socket_threads_.emplace_back(std::move(t));
 					std::thread([this, &s, &database, &stats]() { listen_and_connect_socket_(s, database, stats); }).detach();
 				}
-				//auto r_t = std::thread([this]() { listen_response_sockets_(); });
-				//response_threads_.emplace_back(std::move(r_t));
-				std::thread([this]() { listen_response_sockets_(); }).detach();
 			}
 
 			bool base_send_data(Socket& socket, const UByte* begin, const UByte* end)
@@ -3059,94 +3188,27 @@ namespace QVPN
 
 			void encode_and_send(Socket& socket, const QVPN::Core::DataStructures::QTunnelProxy<Addr>& proxy_data, Iter begin, Iter end)
 			{
-				auto splitted_packet = encode_data(proxy_data, begin, end);
-				for (size_t i = 0; i < splitted_packet.size(); i++)
-				{
-					auto [b, e] = splitted_packet.get_raw_packet(i);
-					auto res = base_send_data(socket, b, e);
-					if (!res) // TODO: переделать на возврат
-						return;
-				}
+				transformer_.encode_and_send(proxy_data, begin, end);
 			}
 
 			void encode_and_send(Socket& socket, BatchPacketsItemView* begin, BatchPacketsItemView* end)
 			{
-				auto splitted_packet = encode_data(begin, end);
-				for (size_t i = 0; i < splitted_packet.size(); i++)
-				{
-					auto [b, e] = splitted_packet.get_raw_packets_by_size(USHRT_MAX / 2);
-					auto res = base_send_data(socket, b, e);
-					splitted_packet.pop_packets_by_size(USHRT_MAX / 2);
-					if (!res) // TODO: переделать на возврат
-						return;
-				}
+				transformer_.encode_and_send(socket, begin, end);
 			}
 
 			SplittedPacket encode_data(const QVPN::Core::DataStructures::QTunnelProxy<Addr>& proxy_data, Iter begin, Iter end)
 			{
-				// first must be split, after encode
-				SplittedPacketView sp_view = packet_manager_.split_packet_view(begin, end);
-
-				// proxy data encoded only in first splitting
-				// first splitting will be always
-				SplittedPacket sp{};
-				auto [pb_data, b, e] = sp_view.get_raw_with_pb_data(0);
-				logger_.info("pb_data (split) - [id:{}, offset:{}, orig_size:{}, fact_size:{}]", pb_data.get_packet_id(), pb_data.get_offset(), pb_data.get_original_size(), std::distance(b, e));
-				auto first_encoded_data = settings_.layers_encode(pb_data, proxy_data, b, e);
-				sp.add_data(first_encoded_data.data(), first_encoded_data.data() + first_encoded_data.size());
-
-				for (auto i = 1; i < sp_view.size(); ++i)
-				{
-					auto [pb_data_i, bi, ei] = sp_view.get_raw_with_pb_data(i);
-					auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei);
-					sp.add_data(encoded_part.data(), encoded_part.data() + encoded_part.size());
-				}
-
-				return sp;
+				return transformer_.encode_data(proxy_data, begin, end);
 			}
 
 			SplittedPacket encode_data(BatchPacketsItemView* begin, BatchPacketsItemView* end)
 			{
-				SplittedPacket sp{};
-				auto& cur = begin;
-				while (cur < end)
-				{
-					// first must be split, after encode
-					auto [bp_b, bp_e] = cur->get_data();
-					auto& data = cur->get_proxy_data();
-
-					SplittedPacketView sp_view = packet_manager_.split_packet_view(bp_b, bp_e);
-
-					// proxy data encoded only in first splitting
-					// first splitting will be always
-					auto [pb_data, b, e] = sp_view.get_raw_with_pb_data(0);
-
-					auto first_encoded_data = settings_.layers_encode(pb_data, data, b, e);
-					sp.add_data(first_encoded_data.data(), first_encoded_data.data() + first_encoded_data.size());
-
-					for (auto i = 1; i < sp_view.size(); ++i)
-					{
-						auto [pb_data_i, bi, ei] = sp_view.get_raw_with_pb_data(i);
-						auto encoded_part = settings_.layers_encode(pb_data_i, bi, ei);
-						sp.add_data(encoded_part.data(), encoded_part.data() + encoded_part.size());
-					}
-					++cur;
-				}
-				return sp;
+				return transformer_.encode_data(begin, end);
 			}
 
 			std::optional<QTunnelData<Addr>> decode_data(Iter begin, Iter end)
 			{
-				// first decode, then build
-				auto res = settings_.layers_decode(begin, end);
-				auto signal = packet_manager_.build_packet(res.data(), res.data() + res.size());
-				if (packet_manager_.have_full_packets())
-				{
-					auto packet = packet_manager_.get_and_pop_packet();
-					QTunnelData<Addr> data(std::move(packet.get_data()));
-					return data;
-				}
-				return std::nullopt;
+				return transformer_.decode_data(begin, end);
 			}
 
 		};

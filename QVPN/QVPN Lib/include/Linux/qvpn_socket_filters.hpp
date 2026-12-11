@@ -17,7 +17,7 @@ namespace QVPN {
 
 
 		namespace details {
-			
+	
 #ifdef _MSC_VER
 #define PACKED_STRUCT(declaration) \
         __pragma(pack(push, 1)) declaration __pragma(pack(pop))
@@ -29,7 +29,7 @@ namespace QVPN {
 
 			// Должен совпадать с bpf_filter.c
 			PACKED_STRUCT(
-			struct filter_key {
+			struct filter_value {
 
 				__u8 net_proto;
 				__u8 transport_proto;
@@ -40,24 +40,26 @@ namespace QVPN {
 				__u32 dst_ip;
 				__u16 dst_port;
 
+				__u8 allow;
 			});
 
 #undef PACKED_STRUCT
+
 		}
 
 
 		class QVPN_SocketFilter
 		{
 		private:
-			details::filter_key filter_;
+			details::filter_value filter_;
 
 		public:
 
-			using SocketFilter_t = details::filter_key;
+			using SocketFilter_t = details::filter_value;
 
 			QVPN_SocketFilter() = default;
-			QVPN_SocketFilter(const QVPN::Core::QVPNSocketData& s_data);
-			QVPN_SocketFilter(const QVPN::Core::QVPNServerSocketData& s_data);
+			QVPN_SocketFilter(const QVPN::Core::QVPNSocketData& s_data, bool accept = true);
+			QVPN_SocketFilter(const QVPN::Core::QVPNServerSocketData& s_data, bool accept = true);
 
 			void ipv4();
 			void ipv6();
@@ -73,6 +75,8 @@ namespace QVPN {
 			void udp();
 
 			void custom_protocol(UByte proto);
+
+			void allow(bool set = true);
 
 			SocketFilter_t& get_filters();
 

@@ -794,7 +794,7 @@ namespace QVPN {
 				obj_bytes.push_back(static_cast<UByte>(len & 0xFF));
 
 				UShort id = strategy.get_id();
-				if (!MF && offset == 0 && id != 0)
+				if (!MF && offset == 0)
 					id = strategy.get_next_id();
 
 				obj_bytes.push_back(static_cast<UByte>(id >> 8));
@@ -1217,6 +1217,7 @@ namespace QVPN {
 					return true;
 				}
 
+				// get full proxy data size (with length)
 				UShort get_proxy_data_size() const
 				{
 					UShort size = sizeof(net_protocol) + sizeof(transport_protocol) + source_addr.get_addr_size() + sizeof(source_port) + dst_addr.get_addr_size() + sizeof(dst_port) + proto_data.get_length() + 2; // 2 - size of proto data length field
@@ -4496,6 +4497,36 @@ namespace QVPN {
 				}
 
 
+				template <PacketBuilderDataLike PBData, std::random_access_iterator Iter1, std::random_access_iterator Iter2, class SizeType>
+					requires std::is_same_v<Iter1, Iter2> && std::is_integral_v<SizeType>
+				static std::vector<UByte> generate_object_bytes(const PBData& pb_data, Iter1 begin, Iter2 end, SizeType original_size)
+				{
+					std::vector<UByte> obj_bytes;
+
+					// pb data
+					obj_bytes.push_back(pb_data.get_packet_id());
+
+					auto offset = pb_data.get_offset();
+					obj_bytes.push_back(static_cast<UByte>(offset >> 8 & 0xFF));
+					obj_bytes.push_back(static_cast<UByte>(offset & 0xFF));
+
+					auto orig_size = original_size;
+					obj_bytes.push_back(static_cast<UByte>(orig_size >> 8 & 0xFF));
+					obj_bytes.push_back(static_cast<UByte>(orig_size & 0xFF));
+
+					// data
+					std::copy(begin, end, std::back_inserter(obj_bytes));
+					return obj_bytes;
+				}
+
+				template <PacketBuilderDataLike PBData, std::random_access_iterator Iter1, std::random_access_iterator Iter2, class SizeType>
+				static TLS13_ApplicationDataLittleEndian generate_object(const PBData& pb_data, Iter1 begin, Iter2 end, SizeType original_size)
+				{
+					auto obj_bytes = generate_object_bytes<PBData, Iter1, Iter2>(pb_data, begin, end, original_size);
+					return TLS13_ApplicationDataLittleEndian(obj_bytes.begin(), obj_bytes.end());
+				}
+
+
 				template <ProxyDataLike ProxyData, std::random_access_iterator Iter1, std::random_access_iterator Iter2>
 					requires std::is_same_v<Iter1, Iter2>
 				static std::vector<UByte> generate_object_bytes(const ProxyData& proxy_data, Iter1 begin, Iter2 end)
@@ -4594,6 +4625,46 @@ namespace QVPN {
 				static OverlayProtocolType get_overlay_protocol_type();
 
 				// generators for qvpn protocol
+
+				template <PacketBuilderDataLike PBData, ProxyDataLike ProxyData, std::random_access_iterator Iter1, std::random_access_iterator Iter2>
+					requires std::is_same_v<Iter1, Iter2>
+				static std::vector<UByte> generate_object_bytes(const PBData& pb_data, const ProxyData& proxy_data, Iter1 begin, Iter2 end)
+				{
+					return TLS13_ApplicationDataLittleEndian::generate_object_bytes(pb_data, proxy_data, begin, end);
+				}
+
+				template <PacketBuilderDataLike PBData, ProxyDataLike ProxyData, std::random_access_iterator Iter1, std::random_access_iterator Iter2 >
+				static TLS13_ApplicationDataLittleEndian generate_object(const PBData& pb_data, const ProxyData& proxy_data, Iter1 begin, Iter2 end)
+				{
+					return TLS13_ApplicationDataLittleEndian::generate_object(pb_data, proxy_data, begin, end);
+				}
+
+				template <PacketBuilderDataLike PBData, std::random_access_iterator Iter1, std::random_access_iterator Iter2>
+					requires std::is_same_v<Iter1, Iter2>
+				static std::vector<UByte> generate_object_bytes(const PBData& pb_data, Iter1 begin, Iter2 end)
+				{
+					return TLS13_ApplicationDataLittleEndian::generate_object_bytes(pb_data, begin, end);
+				}
+
+				template <PacketBuilderDataLike PBData, std::random_access_iterator Iter1, std::random_access_iterator Iter2 >
+				static TLS13_ApplicationDataLittleEndian generate_object(const PBData& pb_data, Iter1 begin, Iter2 end)
+				{
+					return TLS13_ApplicationDataLittleEndian::generate_object(pb_data, begin, end);
+				}
+
+				template <PacketBuilderDataLike PBData, std::random_access_iterator Iter1, std::random_access_iterator Iter2, class SizeType>
+					requires std::is_same_v<Iter1, Iter2>&& std::is_integral_v<SizeType>
+				static std::vector<UByte> generate_object_bytes(const PBData& pb_data, Iter1 begin, Iter2 end, SizeType original_size)
+				{
+					return TLS13_ApplicationDataLittleEndian::generate_object_bytes(pb_data, begin, end, original_size);
+				}
+
+				template <PacketBuilderDataLike PBData, std::random_access_iterator Iter1, std::random_access_iterator Iter2, class SizeType>
+				static TLS13_ApplicationDataLittleEndian generate_object(const PBData& pb_data, Iter1 begin, Iter2 end, SizeType original_size)
+				{
+					auto obj_bytes = generate_object_bytes<PBData, Iter1, Iter2>(pb_data, begin, end, original_size);
+					return TLS13_ApplicationDataLittleEndian::generate_object(pb_data, begin, end, original_size);
+				}
 
 				template <ProxyDataLike ProxyData, std::random_access_iterator Iter>
 				static std::vector<UByte> generate_object_bytes(const ProxyData& proxy_data, Iter begin, Iter end)
@@ -4785,6 +4856,8 @@ namespace QVPN {
 					: QTunnelUDPViewScheme(begin, end) {}
 			};
 
+
+
 			// Full Packet specs
 
 			// Default (fat) specs
@@ -4800,7 +4873,7 @@ namespace QVPN {
 			public:
 
 				FullPacket(UByte* begin, UByte* end)
-					: Ipv4Packet(begin, end), TcpPacket(begin + Ipv4Packet::get_size(), end), DataPacket(begin + Ipv4Packet::get_size() + TcpPacket::get_size(), end) {}
+					: Ipv4Packet(begin, end), TcpPacket(begin + Ipv4Packet::get_size(), end), DataPacket(begin + Ipv4Packet::get_size() + TcpPacket::get_size(), begin + Ipv4Packet::get_ip_total_length()) {}
 
 				template <std::random_access_iterator NetIter, std::random_access_iterator TransportIter, std::random_access_iterator DataIter>
 				FullPacket(NetIter net_begin, NetIter net_end, TransportIter t_begin, TransportIter t_end, DataIter data_begin, DataIter data_end)
@@ -4990,7 +5063,7 @@ namespace QVPN {
 			public:
 
 				FullPacket(UByte* begin, UByte* end)
-					: Ipv4Packet(begin, end), UdpPacket(begin + Ipv4Packet::get_size(), end), DataPacket(begin + Ipv4Packet::get_size() + UdpPacket::get_size(), end) {}
+					: Ipv4Packet(begin, end), UdpPacket(begin + Ipv4Packet::get_size(), end), DataPacket(begin + Ipv4Packet::get_size() + UdpPacket::get_size(), begin + Ipv4Packet::get_ip_total_length()) {}
 
 				template <std::random_access_iterator NetIter, std::random_access_iterator TransportIter, std::random_access_iterator DataIter>
 				FullPacket(NetIter net_begin, NetIter net_end, TransportIter t_begin, TransportIter t_end, DataIter data_begin, DataIter data_end)
@@ -5155,16 +5228,18 @@ namespace QVPN {
 
 				using Ipv4PacketView::DataIterator_t;
 				using Ipv4PacketView::ConstDataIterator_t;
-				std::vector<UByte> data_;
+				std::vector<UByte> data_{};
 
 			public:
 
 				FullPacket(UByte* begin, UByte* end)
-					: data_(begin, end)
 				{
+					Ipv4PacketView dummy(begin, end);
+					std::copy(begin, begin + dummy.get_ip_total_length(), std::back_inserter(data_));
+
 					Ipv4Packet_View::set_data(data_.data(), data_.data() + data_.size());
 					TcpPacket_View::set_data(data_.data() + Ipv4Packet_View::get_size(), data_.data() + data_.size());
-					DataPacket_View::set_data(data_.data() + Ipv4Packet_View::get_size() + TcpPacket_View::get_size(), data_.data() + data_.size());
+					DataPacket_View::set_data(data_.data() + Ipv4Packet_View::get_size() + TcpPacket_View::get_size(), data_.data() + Ipv4Packet_View::get_ip_total_length());
 				}
 
 				template <std::random_access_iterator NetIter, std::random_access_iterator TransportIter, std::random_access_iterator DataIter>
@@ -5347,11 +5422,13 @@ namespace QVPN {
 			public:
 
 				FullPacket(UByte* begin, UByte* end)
-					: data_(begin, end)
 				{
+					Ipv4PacketView dummy(begin, end);
+					std::copy(begin, begin + dummy.get_ip_total_length(), std::back_inserter(data_));
+
 					Ipv4Packet_View::set_data(data_.data(), data_.data() + data_.size());
 					UdpPacket_View::set_data(data_.data() + Ipv4Packet_View::get_size(), data_.data() + data_.size());
-					DataPacket_View::set_data(data_.data() + Ipv4Packet_View::get_size() + UdpPacket_View::get_size(), data_.data() + data_.size());
+					DataPacket_View::set_data(data_.data() + Ipv4Packet_View::get_size() + UdpPacket_View::get_size(), data_.data() + Ipv4Packet_View::get_ip_total_length());
 				}
 
 				template <std::random_access_iterator NetIter, std::random_access_iterator TransportIter, std::random_access_iterator DataIter>
@@ -5513,7 +5590,7 @@ namespace QVPN {
 			public:
 
 				FullPacket(UByte* begin, UByte* end)
-					: Ipv4Packet_View(begin, end), TcpPacket_View(begin + Ipv4Packet_View::get_size(), end), DataPacket_View(begin + Ipv4Packet_View::get_size() + TcpPacket_View::get_size(), end) {}
+					: Ipv4Packet_View(begin, end), TcpPacket_View(begin + Ipv4Packet_View::get_size(), end), DataPacket_View(begin + Ipv4Packet_View::get_size() + TcpPacket_View::get_size(), begin + Ipv4Packet_View::get_ip_total_length()) {}
 
 				template <std::random_access_iterator NetIter, std::random_access_iterator TransportIter, std::random_access_iterator DataIter>
 				FullPacket(NetIter net_begin, NetIter net_end, TransportIter t_begin, TransportIter t_end, DataIter data_begin, DataIter data_end)
@@ -5688,7 +5765,7 @@ namespace QVPN {
 			public:
 
 				FullPacket(UByte* begin, UByte* end)
-					: Ipv4Packet_View(begin, end), UdpPacket_View(begin + Ipv4Packet_View::get_size(), end), DataPacket_View(begin + Ipv4Packet_View::get_size() + UdpPacketView::get_size(), end) {}
+					: Ipv4Packet_View(begin, end), UdpPacket_View(begin + Ipv4Packet_View::get_size(), end), DataPacket_View(begin + Ipv4Packet_View::get_size() + UdpPacketView::get_size(), begin + Ipv4Packet_View::get_ip_total_length()) {}
 
 				template <std::random_access_iterator NetIter, std::random_access_iterator TransportIter, std::random_access_iterator DataIter>
 				FullPacket(NetIter net_begin, NetIter net_end, TransportIter t_begin, TransportIter t_end, DataIter data_begin, DataIter data_end)
