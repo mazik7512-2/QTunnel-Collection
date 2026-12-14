@@ -23,7 +23,7 @@ option(QVPN_BUILD_SERVER "Build QVPN server app only" OFF)
 option(QVPN_BUILD_LIB "Build QVPN library only" OFF)
 option(QVPN_BUILD_ALL "Build QVPN (client and server) apps and lib" ON)
 option(QVPN_BUILD_TEST_ENVIROMENT "Build dummmy client and server" ON)
-option(QVPN_BUILD_BPF_FILTER "Build eBPF filter for server (or use precompiled)" ON)
+option(QVPN_BUILD_BPF_FILTER "Build eBPF filter for server (or use precompiled)" OFF)
 
 
 # Settings
