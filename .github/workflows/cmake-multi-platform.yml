@@ -49,6 +49,11 @@ jobs:
       with:
         submodules: recursive
 
+    - name: Install libbpf dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libelf-dev zlib1g-dev
+
     - name: Set reusable strings
       # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
       id: strings
