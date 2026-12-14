@@ -33,7 +33,7 @@ namespace QVPN
 
 			static constexpr UInt major_ver_ = 0;
 			static constexpr UInt minor_ver_ = 1;
-			static constexpr UInt patch_ver_ = 0;
+			static constexpr UInt patch_ver_ = 1;
 
 			static constexpr std::string_view major_name_ = "alpha";
 			static constexpr std::string_view minor_name_ = "Galaxy";
@@ -1342,6 +1342,8 @@ namespace QVPN {
 
 			SocketImpl::buffer_size;
 			typename SocketImpl::SocketHandle;
+			typename SocketImpl::SocketFlags;
+			typename SocketImpl::SocketReturnCodes;
 
 			{ t.reconnect(addr, port) } -> std::same_as<NetStatus>;
 			{ t.connect(addr, port) } -> std::same_as<NetStatus>;
@@ -1389,6 +1391,8 @@ namespace QVPN {
 			SocketImpl::buffer_size;
 			typename SocketImpl::SocketFilter;
 			typename SocketImpl::SocketHandle;
+			typename SocketImpl::SocketFlags;
+			typename SocketImpl::SocketReturnCodes;
 
 			{ t.reconnect(addr, port) } -> std::same_as<NetStatus>;
 			{ t.connect(addr, port) } -> std::same_as<NetStatus>;
@@ -1468,8 +1472,7 @@ namespace QVPN {
 		template <typename SocketFlags>
 		concept is_socket_flags =
 			requires {
-				{true};
-			
+
 			SocketFlags::SF_MSG_DONTWAIT;
 			SocketFlags::SF_MSG_WAITFORONE;
 			SocketFlags::SF_MSG_WAITALL;
@@ -1485,21 +1488,36 @@ namespace QVPN {
 			
 		};
 
+		// TODO: чего делать с кодами возврата как их сделать платформо независимыми
+		template <typename SocketRetCodes>
+		concept is_socket_ret_codes =
+			requires {
+
+			SocketRetCodes::SC_CONN_RESET;
+			SocketRetCodes::SC_BROKEN_SOCKET;
+
+			static_cast<int>(SocketRetCodes::SC_CONN_RESET);
+			static_cast<int>(SocketRetCodes::SC_BROKEN_SOCKET);
+
+		};
+
 
 		template <class NetToolsImpl, class Addr = NetAddr>
 		concept is_net_tools =
 			requires (NetToolsImpl t, NetProtocol net_proto, TransportProtocol t_proto, BaseTypes::UShort us, BaseTypes::UInt ui, BaseTypes::ULong ul, const QVPNSocketData & csd_r) {
 
-			typename NetToolsImpl::SocketFlags;
+				typename NetToolsImpl::SocketFlags;
+				typename NetToolsImpl::SocketReturnCodes;
 
-			requires is_socket_flags<typename NetToolsImpl::SocketFlags>;
-			requires is_addr<Addr>;
+				requires is_socket_ret_codes<typename NetToolsImpl::SocketReturnCodes>;
+				requires is_socket_flags<typename NetToolsImpl::SocketFlags>;
+				requires is_addr<Addr>;
 
-			typename NetToolsImpl::Socket;
-			typename NetToolsImpl::RawSocket;
-			typename NetToolsImpl::SocketFilter;
-			typename NetToolsImpl::NetRule;
-			typename NetToolsImpl::FilterEngine;
+				typename NetToolsImpl::Socket;
+				typename NetToolsImpl::RawSocket;
+				typename NetToolsImpl::SocketFilter;
+				typename NetToolsImpl::NetRule;
+				typename NetToolsImpl::FilterEngine;
 
 			{ NetToolsImpl::create_socket(net_proto, t_proto) } -> std::same_as<typename NetToolsImpl::Socket>;
 			{ NetToolsImpl::create_raw_socket(net_proto, t_proto) } -> std::same_as<typename NetToolsImpl::RawSocket>;

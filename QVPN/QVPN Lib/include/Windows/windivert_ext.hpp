@@ -363,14 +363,12 @@ namespace QVPN {
 					// flags должен быть 0, overlapped = NULL — синхронный режим
 					if (!WinDivertRecvEx(out_hDivert_, packetBuffer_.data(), BUF_LEN, &readLen,
 						0, addr, &addrLen, NULL)) {
-						std::cerr << "RecvEx failed: " << GetLastError() << "\n";
+						logger_.fail("Failed to capture outgoing packet. Error {}", GetLastError());
 						continue;
 					}
 
 					// addrLen — это РАЗМЕР В БАЙТАХ, количество пакетов = addrLen / sizeof(WINDIVERT_ADDRESS)
 					UInt numPackets = addrLen / sizeof(WINDIVERT_ADDRESS);
-					std::cout << "Received " << static_cast<UInt>(numPackets) << " packets, "
-						<< readLen << " bytes total\n";
 
 					auto packets = pp.pre_parse_cycled(packetBuffer_.data(), packetBuffer_.data() + readLen);
 					auto packets_num = packets.size();
@@ -396,7 +394,6 @@ namespace QVPN {
 						QVPN::Core::DataStructures::QTunnelProxy<Addr> proxy_data(ver, transport_proto, ip_src, port_src, ip_dest, port_dst, std::move(qtunnel_proto_data));
 						auto [data_b, data_e] = std::visit([](auto& p) { return p.get_payload(); }, package);
 						auto data_size = std::distance(data_b, data_e);
-						//std::visit([](auto& p) {std::cout << "outgoing capture" << std::endl << p.to_packet_friendly_view() << std::endl; }, package);
 						res_packets.emplace_back(proxy_data, data_b, data_e);
 						speed_meter_.add_send_size(std::distance(data_b, data_e));
 						logger_.info("Send speed. Avg Speed = {}.", speed_meter_.get_average_send_speed()); // TODO: разобраться со спидометром
@@ -474,14 +471,12 @@ namespace QVPN {
 					// dummy WinDivertRecvEx to fill addr
 					if (!WinDivertRecvEx(in_hDivert_, packetBuffer_.data(), BUF_LEN, &readLen,
 						0, addr, &addrLen, NULL)) {
-						std::cerr << "RecvEx failed: " << GetLastError() << "\n";
+						logger_.fail("Failed to capture incoming packet. Error {}", GetLastError());
 						continue;
 					}
 					
 					// addrLen — это РАЗМЕР В БАЙТАХ, количество пакетов = addrLen / sizeof(WINDIVERT_ADDRESS)
 					UInt numPackets = addrLen / sizeof(WINDIVERT_ADDRESS);
-					std::cout << "Received " << static_cast<UInt>(numPackets) << " packets, "
-						<< readLen << " bytes total\n";
 
 					UINT sentLen = 0;
 					auto packets = pp.pre_parse_cycled(packetBuffer_.data(), packetBuffer_.data() + readLen);
@@ -524,7 +519,6 @@ namespace QVPN {
 
 							// TODO: сделать аллокатор для пакета, либо выделять память раньше
 
-							std::visit([](auto& p) { std::cout << "Incoming packet (after modified)" << std::endl << p.to_packet_friendly_view() << std::endl; }, inj_packet);
 							auto [res_b, res_e] = std::visit([](auto& p) { return p.bytes(); }, inj_packet);
 
 							res_packets.insert(res_packets.end(), res_b, res_e);
@@ -540,21 +534,10 @@ namespace QVPN {
 					sentLen = 0;
 					if (!WinDivertSendEx(in_hDivert_, res_packets.data(), res_packets.size(),
 						&sentLen, 0, res_addrs.data(), res_addrs.size() * sizeof(WINDIVERT_ADDRESS), NULL)) {
-						std::cerr << "Second SendEx failed: " << GetLastError() << "\n";
-					}
-					else {
-						std::cout << "Second Sent back " << sentLen << " bytes\n";
+						logger_.fail("Failed to inject decoded packets. Error {}", GetLastError());
 					}
 				}
 
-			}
-
-			void incoming_dummy_loop()
-			{
-				while (true)
-				{
-					auto _ = driver_.get_data();
-				}
 			}
 
 		public:

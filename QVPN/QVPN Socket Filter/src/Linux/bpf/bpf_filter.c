@@ -31,8 +31,9 @@ struct filter_value {
 
 } __attribute__((packed));
 
-// TODO: переделать на hash map hash map с ключом по юзеру + сокету
+
 // map applied to user
+// bpf objects must be load for every user separately
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 65536); // max socket per user
@@ -122,7 +123,7 @@ int filter_by_addr_port_ipv4(struct __sk_buff* skb)
 
 int filter_by_addr_port_ipv6(struct __sk_buff* skb)
 {
-	return 0; // reject
+	return REJECT; // reject
 }
 
 SEC("socket")
@@ -141,7 +142,7 @@ int filter_by_addr_port(struct __sk_buff* skb)
 		return filter_by_addr_port_ipv6(skb);; // reject
 		break;
 	default:
-		return 0; // reject
+		return REJECT; // reject
 		break;
 	}
 

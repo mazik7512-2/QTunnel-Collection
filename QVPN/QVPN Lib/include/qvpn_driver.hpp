@@ -2145,7 +2145,6 @@ namespace QVPN
 		class QVPNPacketTransformer : public QVPNPacketManager
 		{
 		private:
-
 			using BatchPacketsItemView = QVPN::Core::DataStructures::BatchPacketsItemView<Addr>;
 
 			QVPNLayersSettings<Iter, Addr> settings_;
@@ -2225,30 +2224,34 @@ namespace QVPN
 			}
 
 			template <class Socket> requires is_socket<Socket, Addr>
-			void encode_and_send(Socket& socket, const QVPN::Core::DataStructures::QTunnelProxy<Addr>& proxy_data, Iter begin, Iter end)
+			auto encode_and_send(Socket& socket, const QVPN::Core::DataStructures::QTunnelProxy<Addr>& proxy_data, Iter begin, Iter end)
 			{
+				NetStatus full_res{};
 				auto splitted_packet = encode_data(proxy_data, begin, end);
 				for (size_t i = 0; i < splitted_packet.size(); i++)
 				{
 					auto [b, e] = splitted_packet.get_raw_packet(i);
-					auto res = socket.send(b, e);
-					if (!res) // TODO: переделать на возврат
-						return;
+					auto res = socket.send(b, e, Socket::SocketFlags::SF_MSG_NOSIGNAL);
+					full_res.success |= res.success;
+					full_res.status = res.status;
 				}
+				return full_res;
 			}
 
 			template <class Socket> requires is_socket<Socket, Addr>
-			void encode_and_send(Socket& socket, BatchPacketsItemView* begin, BatchPacketsItemView* end)
+			auto encode_and_send(Socket& socket, BatchPacketsItemView* begin, BatchPacketsItemView* end)
 			{
+				NetStatus full_res{};
 				auto splitted_packet = encode_data(begin, end);
 				for (size_t i = 0; i < splitted_packet.size(); i++)
 				{
 					auto [b, e] = splitted_packet.get_raw_packets_by_size(USHRT_MAX / 2);
-					auto res = socket.send(b, e);
+					auto res = socket.send(b, e, Socket::SocketFlags::SF_MSG_NOSIGNAL);
 					splitted_packet.pop_packets_by_size(USHRT_MAX / 2);
-					if (!res.success) // TODO: переделать на возврат
-						return;
+					full_res.success |= res.success;
+					full_res.status = res.status;
 				}
+				return full_res;
 			}
 
 			std::optional<QTunnelData<Addr>> decode_data(Iter begin, Iter end)
@@ -2281,6 +2284,8 @@ namespace QVPN
 
 			using Socket = NetTools::Socket;
 			using RawSocket = NetTools::RawSocket;
+
+			using RetCodes = NetTools::SocketReturnCodes;
 
 			Logger logger_{};
 
@@ -2514,7 +2519,15 @@ namespace QVPN
 				logger_.info("Waiting for packet from client {}:{}.", user_socket_.get_remote_addr().to_string(), user_socket_.get_remote_port());
 				auto receive_data = user_socket_.template safe_recv<TLS13_Record>();
 
+				bool running = true;
+
 				const auto& status = receive_data.get_status();
+
+				if (status.status == static_cast<int>(RetCodes::SC_BROKEN_SOCKET) || status.status == static_cast<int>(RetCodes::SC_CONN_RESET))
+				{
+					logger_.important_fail("User {} session closed.", user_);
+					return false;
+				}
 
 				if (!status.success)
 				{
@@ -2614,8 +2627,9 @@ namespace QVPN
 				}
 
 				m_.lock_shared();
-				send_socket->safe_send_mmsg(buffer, NetTools::SocketFlags::SF_MSG_NOSIGNAL); 
+				auto send_res = send_socket->safe_send_mmsg(buffer, NetTools::SocketFlags::SF_MSG_NOSIGNAL); 
 				m_.unlock_shared();
+
 				for (size_t i = 0; i < sockets_to_delete.size(); i++)
 				{
 					auto& key = sockets_to_delete[i];
@@ -2624,7 +2638,7 @@ namespace QVPN
 				}
 
 				////
-				return true;
+				return running;
 			}
 
 			void request_loop(Stats& stats)
@@ -2645,14 +2659,14 @@ namespace QVPN
 				logger_.warning(ss.view());
 
 				user_socket_.close_socket();
-				user_socket_.disconnect();
 			}
 
 			auto response_loop_iteration(RawSocket& raw_socket, const QVPNServerSocketData& key, ReceiveDataEx& rd_ex)
 			{
 				std::vector<BatchPacketsItemView> res_packets{};
 
-				bool r = false;
+				bool drop = false;
+				bool stop = false;
 				auto obj_num = rd_ex.get_objects_num();
 				res_packets.reserve(obj_num);
 
@@ -2682,20 +2696,21 @@ namespace QVPN
 
 					auto send_size = std::distance(data_b, data_e);
 
-					r |= std::visit([](auto& p) { return p.is_reset_connection_packet(); }, response);
+					drop |= std::visit([](auto& p) { return p.is_reset_connection_packet(); }, response);
 					res_packets.emplace_back(new_proxy_data, data_b, data_e);
 				}
-				transformer_.template encode_and_send<Socket>(user_socket_, res_packets.data(), res_packets.data() + res_packets.size());
+				auto send_res = transformer_.template encode_and_send<Socket>(user_socket_, res_packets.data(), res_packets.data() + res_packets.size());
+				if (send_res.status == RetCodes::SC_CONN_RESET || send_res.status == RetCodes::SC_BROKEN_SOCKET)
+					stop = false;
 
-				return r;
+				return std::make_pair<>(drop, stop);
 			}
 
 			void response_loop()
 			{
-				std::unordered_map<QVPNSocketData, int> socket_num_tries{};
-				int default_num_tries = 10;
 				std::vector<QVPNServerSocketData> keys_to_delete{};
-				while (true)
+				bool running = true;
+				while (running)
 				{
 					// TODO: возможно стоит переделать цикл на создание корутин с циклом под каждый сокет (не под итерацию)
 					for (auto it = response_sockets_.begin(); it != response_sockets_.end(); ++it)
@@ -2714,7 +2729,9 @@ namespace QVPN
 						auto& status = rd_ex.get_status();
 						if (status.success)
 						{
-							drop = response_loop_iteration(sock, key, rd_ex);
+							auto [drop, stop] = response_loop_iteration(sock, key, rd_ex);
+							if (stop)
+								running = false;
 						}
 						else
 						{
@@ -2737,6 +2754,7 @@ namespace QVPN
 						drop_response_socket_(keys_to_delete[i]);
 					}
 					keys_to_delete.clear();
+
 				}
 			}
 

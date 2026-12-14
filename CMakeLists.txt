@@ -23,6 +23,7 @@ option(QVPN_BUILD_SERVER "Build QVPN server app only" OFF)
 option(QVPN_BUILD_LIB "Build QVPN library only" OFF)
 option(QVPN_BUILD_ALL "Build QVPN (client and server) apps and lib" ON)
 option(QVPN_BUILD_TEST_ENVIROMENT "Build dummmy client and server" ON)
+option(QVPN_BUILD_BPF_FILTER "Build eBPF filter for server (or use precompiled)" ON)
 
 
 # Settings
@@ -160,7 +161,7 @@ file(GLOB whitelists_list "${CMAKE_CURRENT_SOURCE_DIR}/data/*.qwlist")
 
 
 # Executables
-if(QVPN_BUILD_SERVER OR QVPN_BUILD_ALL)
+if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 
 	message("QVPN Server App is building...")
 	
@@ -169,49 +170,62 @@ if(QVPN_BUILD_SERVER OR QVPN_BUILD_ALL)
 	add_executable("${QVPN_SERVER_APP_NAME}" ${server_inc} ${server_src})
 
 	if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
-		# Пути
-		set(LIBBPF_SRC    "${CMAKE_CURRENT_SOURCE_DIR}/include/libbpf")
-		set(LIBBPF_BUILD  ${CMAKE_BINARY_DIR}/libbpf_build)
-		set(LIBBPF_INSTALL ${CMAKE_BINARY_DIR}/libbpf_install)
 
-		ExternalProject_Add(libbpf_ext
-			SOURCE_DIR      ${LIBBPF_SRC}
-			CONFIGURE_COMMAND ""   # не используем configure
-			BUILD_COMMAND   make -C ${LIBBPF_SRC}/src
-							BUILD_STATIC_ONLY=1
-							OBJDIR=${LIBBPF_BUILD}
-							LIBDIR=${LIBBPF_INSTALL}/lib
-							INCLUDEDIR=${LIBBPF_INSTALL}/include
-							install
-			INSTALL_COMMAND ""     # make install уже всё сделал
-			BUILD_BYPRODUCTS ${LIBBPF_INSTALL}/lib/libbpf.a
+		if(${QVPN_BUILD_BPF_FILTER})
+			# Пути
+			set(LIBBPF_SRC    "${CMAKE_CURRENT_SOURCE_DIR}/include/libbpf")
+			set(LIBBPF_BUILD  ${CMAKE_BINARY_DIR}/libbpf_build)
+			set(LIBBPF_INSTALL ${CMAKE_BINARY_DIR}/libbpf_install)
+
+			ExternalProject_Add(libbpf_ext
+				SOURCE_DIR      ${LIBBPF_SRC}
+				CONFIGURE_COMMAND ""   # не используем configure
+				BUILD_COMMAND   make -C ${LIBBPF_SRC}/src
+								BUILD_STATIC_ONLY=1
+								OBJDIR=${LIBBPF_BUILD}
+								LIBDIR=${LIBBPF_INSTALL}/lib
+								INCLUDEDIR=${LIBBPF_INSTALL}/include
+								install
+				INSTALL_COMMAND ""     # make install уже всё сделал
+				BUILD_BYPRODUCTS ${LIBBPF_INSTALL}/lib/libbpf.a
+			)
+
+			# Импортированная цель для libbpf
+			add_library(libbpf STATIC IMPORTED GLOBAL)
+			set_target_properties(libbpf PROPERTIES
+				IMPORTED_LOCATION             ${LIBBPF_INSTALL}/lib/libbpf.a
+				INTERFACE_INCLUDE_DIRECTORIES ${LIBBPF_SRC}/include
+			)
+			add_dependencies(libbpf libbpf_ext)
+			# Линкуем libbpf и системные зависимости (elf, z)
+			target_link_libraries(${QVPN_LIBRARY_NAME} PRIVATE libbpf elf z)
+			target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${LIBBPF_INSTALL}/include")
+
+			# Опционально: автоматическая компиляция eBPF‑программы
+			add_custom_command(
+				OUTPUT ${TARGET_DIRECTORY}/filter.bpf.o
+				COMMAND clang -target bpf -g -O2 
+					-I ${LIBBPF_SRC}/src
+					-c "${CMAKE_CURRENT_SOURCE_DIR}/${QVPN_SOCKET_FILTER_PATH}/src/${CMAKE_SYSTEM_NAME}/bpf/bpf_filter.c" 
+					-o ${TARGET_DIRECTORY}/filter.bpf.o
+				DEPENDS "./${QVPN_SOCKET_FILTER_PATH}/src/${CMAKE_SYSTEM_NAME}/bpf/bpf_filter.c"
+				COMMENT "Compile filter.bpf.o to ${TARGET_DIRECTORY}"
+			)
+			add_custom_target(bpf_prog DEPENDS ${TARGET_DIRECTORY}/filter.bpf.o)
+
+			add_dependencies(${QVPN_LIBRARY_NAME} bpf_prog)
+		else()
+			
+			set(PRECOMPILED_BPF_FILTER "${CMAKE_CURRENT_SOURCE_DIR}/data/filter.bpf.o")
+			add_custom_command(
+			TARGET ${QVPN_SERVER_APP_NAME} POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different 
+					${PRECOMPILED_BPF_FILTER} 
+					${TARGET_DIRECTORY}/${filename} 
+			COMMENT "Copying ${filename} to ${TARGET_DIRECTORY} directory\n"
 		)
 
-		# Импортированная цель для libbpf
-		add_library(libbpf STATIC IMPORTED GLOBAL)
-		set_target_properties(libbpf PROPERTIES
-			IMPORTED_LOCATION             ${LIBBPF_INSTALL}/lib/libbpf.a
-			INTERFACE_INCLUDE_DIRECTORIES ${LIBBPF_SRC}/include
-		)
-		add_dependencies(libbpf libbpf_ext)
-		# Линкуем libbpf и системные зависимости (elf, z)
-		target_link_libraries(${QVPN_LIBRARY_NAME} PRIVATE libbpf elf z)
-		target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${LIBBPF_INSTALL}/include")
-
-		# Опционально: автоматическая компиляция eBPF‑программы
-		add_custom_command(
-			OUTPUT ${TARGET_DIRECTORY}/filter.bpf.o
-			COMMAND clang -target bpf -g -O2 
-				-I ${LIBBPF_SRC}/src
-				-c "${CMAKE_CURRENT_SOURCE_DIR}/${QVPN_SOCKET_FILTER_PATH}/src/${CMAKE_SYSTEM_NAME}/bpf/bpf_filter.c" 
-				-o ${TARGET_DIRECTORY}/filter.bpf.o
-			DEPENDS "./${QVPN_SOCKET_FILTER_PATH}/src/${CMAKE_SYSTEM_NAME}/bpf/bpf_filter.c"
-			COMMENT "Compile filter.bpf.o to ${TARGET_DIRECTORY}"
-		)
-		add_custom_target(bpf_prog DEPENDS ${TARGET_DIRECTORY}/filter.bpf.o)
-
-		add_dependencies(${QVPN_LIBRARY_NAME} bpf_prog)
-
+		endif()
 		# Подключение libmnl и libnfnl
 		
 		# Определяем пути, куда ExternalProject установит библиотеку

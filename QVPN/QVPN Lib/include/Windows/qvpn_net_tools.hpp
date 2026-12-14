@@ -101,11 +101,19 @@ namespace QVPN {
 		};
 
 
+		enum QVPN_SocketCodes : int
+		{
+			SC_CONN_RESET = WSAECONNRESET,
+			SC_BROKEN_SOCKET = WSAESHUTDOWN,
+		};
+
+
 		class QVPNNetTools
 		{
 		public:
 
 			using SocketFlags = QVPN_SocketFlags;
+			using SocketReturnCodes = QVPN_SocketCodes;
 
 			using Socket = QVPN_Socket;
 			using RawSocket = QVPN_RawSocket;
@@ -514,6 +522,8 @@ namespace QVPN {
 			static constexpr int buffer_size = 1 << 16;
 			using SocketFilter = QVPN_SocketFilter;
 			using SocketHandle = SOCKET;
+			using SocketFlags = QVPN_SocketFlags;
+			using SocketReturnCodes = QVPN_SocketCodes;
 
 		private:
 			SOCKET socket_;
@@ -727,6 +737,8 @@ namespace QVPN {
 			static constexpr int buffer_size = 1 << 16;
 			using SocketFilter = QVPN_SocketFilter;
 			using SocketHandle = SOCKET;
+			using SocketFlags = QVPN_SocketFlags;
+			using SocketReturnCodes = QVPN_SocketCodes;
 
 		private:
 			SOCKET socket_;
