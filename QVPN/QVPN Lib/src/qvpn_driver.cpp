@@ -42,7 +42,7 @@ std::string QVPN::Core::QVPNClientCryptoSettings::get_crypto_info() const
 
 QVPN::Core::QVPNClientAuthSettings::QVPNClientAuthSettings(std::string_view auth_data)
 {
-    auth_data_ = auth_data_;
+    auth_data_ = auth_data;
 }
 
 void QVPN::Core::QVPNClientAuthSettings::set_auth_data(std::string_view auth_data)
