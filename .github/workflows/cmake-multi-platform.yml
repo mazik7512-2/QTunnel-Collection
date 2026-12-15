@@ -50,6 +50,7 @@ jobs:
         submodules: recursive
 
     - name: Install libbpf dependencies
+      if: matrix.os == 'ubuntu-latest'
       run: |
         sudo apt-get update
         sudo apt-get install -y libelf-dev zlib1g-dev
