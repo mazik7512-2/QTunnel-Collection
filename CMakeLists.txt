@@ -22,7 +22,7 @@ option(QVPN_BUILD_CLIENT "Build QVPN client app only" OFF)
 option(QVPN_BUILD_SERVER "Build QVPN server app only" OFF)
 option(QVPN_BUILD_LIB "Build QVPN library only" OFF)
 option(QVPN_BUILD_ALL "Build QVPN (client and server) apps and lib" ON)
-option(QVPN_BUILD_TEST_ENVIROMENT "Build dummmy client and server" ON)
+option(QVPN_BUILD_TEST_ENVIROMENT "Build dummmy client and server" OFF)
 option(QVPN_BUILD_BPF_FILTER "Build eBPF filter for server (or use precompiled)" OFF)
 
 
@@ -161,7 +161,7 @@ file(GLOB whitelists_list "${CMAKE_CURRENT_SOURCE_DIR}/data/*.qwlist")
 
 
 # Executables
-if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
+if(QVPN_BUILD_SERVER OR QVPN_BUILD_ALL)
 
 	message("QVPN Server App is building...")
 	
@@ -170,7 +170,6 @@ if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 	add_executable("${QVPN_SERVER_APP_NAME}" ${server_inc} ${server_src})
 
 	if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
-
 
 		# Пути
 		set(LIBBPF_SRC    "${CMAKE_CURRENT_SOURCE_DIR}/include/libbpf")
@@ -204,7 +203,8 @@ if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 		target_link_libraries(${QVPN_LIBRARY_NAME} PRIVATE libbpf elf z)
 		target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${LIBBPF_INSTALL}/include")
 
-		if(${QVPN_BUILD_BPF_FILTER})
+		if(QVPN_BUILD_BPF_FILTER)
+			
 			# Опционально: автоматическая компиляция eBPF‑программы
 			add_custom_command(
 				OUTPUT ${TARGET_DIRECTORY}/filter.bpf.o
@@ -218,6 +218,7 @@ if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 			add_custom_target(bpf_prog DEPENDS ${TARGET_DIRECTORY}/filter.bpf.o)
 
 			add_dependencies(${QVPN_LIBRARY_NAME} bpf_prog)
+
 		else()
 			
 			set(PRECOMPILED_BPF_FILTER "${CMAKE_CURRENT_SOURCE_DIR}/data/filter.bpf.o")
@@ -225,8 +226,8 @@ if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 			TARGET ${QVPN_SERVER_APP_NAME} POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_if_different 
 					${PRECOMPILED_BPF_FILTER} 
-					${TARGET_DIRECTORY}/${filename} 
-			COMMENT "Copying ${filename} to ${TARGET_DIRECTORY} directory\n"
+					${TARGET_DIRECTORY}/filter.bpf.o 
+			COMMENT "Copying filter.bpf.o  to ${TARGET_DIRECTORY} directory\n"
 		)
 
 		endif()

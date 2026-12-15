@@ -40,7 +40,7 @@
         },
         {
           "name": "QVPN_BUILD_TEST_ENVIROMENT",
-          "value": "True",
+          "value": "False",
           "type": "BOOL"
         },
         {

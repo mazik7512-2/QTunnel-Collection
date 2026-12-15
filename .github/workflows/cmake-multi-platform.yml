@@ -26,16 +26,22 @@ jobs:
             cpp_compiler: cl
             build_server: OFF
             build_client: ON
+            build_test_env: OFF
+            compile_ebpf: OFF
           - os: ubuntu-latest
             c_compiler: gcc
             cpp_compiler: g++
             build_server: ON
             build_client: OFF
+            build_test_env: OFF
+            compile_ebpf: OFF
           - os: ubuntu-latest
             c_compiler: clang
             cpp_compiler: clang++
             build_server: ON
             build_client: OFF
+            build_test_env: OFF
+            compile_ebpf: OFF
         exclude:
           - os: windows-latest
             c_compiler: gcc
@@ -71,6 +77,8 @@ jobs:
         -DQVPN_BUILD_LIB=ON
         -DQVPN_BUILD_SERVER=${{ matrix.build_server }}
         -DQVPN_BUILD_CLIENT=${{ matrix.build_client }}
+        -DQVPN_BUILD_TEST_ENVIROMENT=${{ matrix.build_test_env }}
+        -DQVPN_BUILD_BPF_FILTER=${{ matrix.compile_ebpf }}
         -S ${{ github.workspace }}
 
     - name: Check libbpf headers
@@ -90,7 +98,7 @@ jobs:
       run: |
         cd ${{ steps.strings.outputs.build-output-dir }}
         OUT="${RUNNER_TEMP}/qvpn-linux-${{ matrix.c_compiler }}-${{ github.ref_name }}.tar.gz"
-        tar -czf "$OUT" \
+        tar -czf "$OUT" -C bin/Linux .
           --exclude='CMakeFiles' --exclude='*.o' .
         echo "artifact=$OUT" >> "$GITHUB_OUTPUT"
       id: package_linux
@@ -99,9 +107,10 @@ jobs:
       if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/v')
       shell: pwsh
       run: |
-        Compress-Archive -Path "${{ steps.strings.outputs.build-output-dir }}\*" `
-          -DestinationPath "qvpn-windows-msvc-${{ github.ref_name }}.zip"
-        echo "artifact=qvpn-windows-msvc-${{ github.ref_name }}.zip" >> "$env:GITHUB_OUTPUT"
+        $src = Join-Path "${{ steps.strings.outputs.build-output-dir }}" "bin/windows"
+        $dst = Join-Path "$env:RUNNER_TEMP" "qvpn-windows-msvc-${{ github.ref_name }}.zip"
+        Compress-Archive -Path "$src\*" -DestinationPath $dst
+        echo "artifact=$dst" >> "$env:GITHUB_OUTPUT"
       id: package_windows
 
     - name: Upload build artifacts
