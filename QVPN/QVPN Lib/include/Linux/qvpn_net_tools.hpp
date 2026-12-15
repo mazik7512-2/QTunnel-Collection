@@ -495,7 +495,7 @@ namespace QVPN {
 						s = false;
 					}
 					QVPN::Core::NetStatus status{ s, err };
-					return QVPN::Core::ReceiveDataWInfo{ status, sock, std::move(data), NetAddr{static_cast<QVPN::Core::BaseTypes::UInt>(sock_addr.sin_addr.s_addr)}, sock_addr.sin_port };
+					return QVPN::Core::ReceiveDataWInfo{ status, sock, std::move(data), NetAddr(sock_addr.sin_addr.s_addr), sock_addr.sin_port };
 				}
 			};
 
