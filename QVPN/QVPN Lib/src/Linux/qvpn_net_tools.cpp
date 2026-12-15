@@ -658,11 +658,9 @@ QVPN::Core::ReceiveDataEx QVPN::NetTools::QVPN_RawSocket::recv_mmsg(size_t max_p
 	auto msgs = msgs_vec.data();
 	auto iovs = iovs_vec.data();
 
-	//struct mmsghdr msgs[max_packets]; // TODO: переделать на std::vector, иначе VLA
-	//struct iovec iovs[max_packets];
 	UByte* buffer = rd_ex.get_raw_buffer_pointer();
 
-	memset(msgs, 0, sizeof(msgs));
+	memset(msgs, 0, sizeof(*msgs) * max_packets);
 
 	for (int i = 0; i < max_packets; i++) {
 		iovs[i].iov_base = buffer + (i * packet_size);

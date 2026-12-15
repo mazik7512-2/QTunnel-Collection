@@ -495,7 +495,7 @@ namespace QVPN {
 						s = false;
 					}
 					QVPN::Core::NetStatus status{ s, err };
-					return QVPN::Core::ReceiveDataWInfo{ status, sock, std::move(data), NetAddr{sock_addr.sin_addr.s_addr}, sock_addr.sin_port };
+					return QVPN::Core::ReceiveDataWInfo{ status, sock, std::move(data), NetAddr{sock_addr.sin_addr.s_addr, sock_addr.sin_addr.s_addr + 4}, sock_addr.sin_port };
 				}
 			};
 
@@ -535,6 +535,8 @@ namespace QVPN {
 						return SocketRecvFrom<NetProtocol::IPv4, QVPN::Core::NetAddr, Socket>{}(socket, net_proto);
 					case NetProtocol::IPv6:
 						return SocketRecvFrom<NetProtocol::IPv6, QVPN::Core::NetAddr, Socket>{}(socket, net_proto);
+					default:
+						break;
 					}
 					return QVPN::Core::ReceiveDataWInfo<NetAddr>{};
 				}
