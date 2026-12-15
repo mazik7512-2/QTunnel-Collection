@@ -863,6 +863,11 @@ namespace QVPN
 					addr_ = Ipv6AddressType(addr);
 					break;
 				}
+				default:
+				{
+					addr_ = AddrType(addr);
+					break;
+				}
 				}
 			}
 

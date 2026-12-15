@@ -30,12 +30,18 @@ jobs:
           - os: windows-latest
             c_compiler: cl
             cpp_compiler: cl
+            build_server: OFF
+            build_client: ON
           - os: ubuntu-latest
             c_compiler: gcc
             cpp_compiler: g++
+            build_server: ON
+            build_client: OFF
           - os: ubuntu-latest
             c_compiler: clang
             cpp_compiler: clang++
+            build_server: ON
+            build_client: OFF
         exclude:
           - os: windows-latest
             c_compiler: gcc
@@ -70,6 +76,10 @@ jobs:
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        -DQVPN_BUILD_ALL=OFF
+        -DQVPN_BUILD_LIB=ON
+        -DQVPN_BUILD_SERVER=${{ matrix.build_server }}
+        -DQVPN_BUILD_CLIENT=${{ matrix.build_client }}
         -S ${{ github.workspace }}
 
     - name: Check libbpf headers
