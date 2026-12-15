@@ -648,8 +648,18 @@ QVPN::Core::ReceiveDataEx QVPN::NetTools::QVPN_RawSocket::recv_mmsg(size_t max_p
 {
 	auto buf_size = max_packets * packet_size;
 	ReceiveDataEx rd_ex(max_packets, packet_size);
-	struct mmsghdr msgs[max_packets]; // TODO: переделать на std::vector, иначе VLA
-	struct iovec iovs[max_packets];
+
+	std::vector<mmsghdr> msgs_vec{};
+	std::vector<iovec> iovs_vec{};
+
+	msgs_vec.resize(max_packets);
+	iovs_vec.resize(max_packets);
+
+	auto msgs = msgs_vec.data();
+	auto iovs = iovs_vec.data();
+
+	//struct mmsghdr msgs[max_packets]; // TODO: переделать на std::vector, иначе VLA
+	//struct iovec iovs[max_packets];
 	UByte* buffer = rd_ex.get_raw_buffer_pointer();
 
 	memset(msgs, 0, sizeof(msgs));
