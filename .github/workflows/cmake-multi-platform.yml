@@ -140,6 +140,7 @@ jobs:
           path: artifacts
 
       - name: Attest build provenance
+        id: attest
         uses: actions/attest-build-provenance@v3
         with:
           subject-path: |
