@@ -89,8 +89,10 @@ jobs:
       shell: bash
       run: |
         cd ${{ steps.strings.outputs.build-output-dir }}
-        tar -czf qvpn-linux-${{ matrix.c_compiler }}-${{ github.ref_name }}.tar.gz \
+        OUT="${RUNNER_TEMP}/qvpn-linux-${{ matrix.c_compiler }}-${{ github.ref_name }}.tar.gz"
+        tar -czf "$OUT" \
           --exclude='CMakeFiles' --exclude='*.o' .
+        mv "$OUT" "qvpn-linux-${{ matrix.c_compiler }}-${{ github.ref_name }}.tar.gz"
         echo "artifact=qvpn-linux-${{ matrix.c_compiler }}-${{ github.ref_name }}.tar.gz" >> "$GITHUB_OUTPUT"
       id: package_linux
 
