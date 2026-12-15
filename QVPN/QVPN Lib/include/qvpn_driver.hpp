@@ -1108,7 +1108,8 @@ namespace QVPN
 
 				for (auto& w_list : whitelists)
 				{
-					whitelists_.emplace_back(std::string_view(w_list));
+					QVPNWhitelist wl(w_list);
+					whitelists_.emplace_back(wl);
 				}
 
 				f.close();

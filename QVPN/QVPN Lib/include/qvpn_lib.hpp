@@ -471,8 +471,8 @@ namespace QVPN {
 			{ f.operator!() } -> std::same_as<Filter&>;
 			{ Filter(c_f) };
 			{ Filter(c_fv) };
-			{ f.operator Filter::Convertable_to_object() };
-			{ f.operator Filter::Convertable_to_view() };
+			{ f.operator typename Filter::Convertable_to_object() };
+			{ f.operator typename Filter::Convertable_to_view() };
 		};
 
 
