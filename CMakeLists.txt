@@ -171,39 +171,40 @@ if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 
 	if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
 
+
+		# Пути
+		set(LIBBPF_SRC    "${CMAKE_CURRENT_SOURCE_DIR}/include/libbpf")
+		set(LIBBPF_BUILD  ${CMAKE_BINARY_DIR}/libbpf_build)
+		set(LIBBPF_INSTALL ${CMAKE_BINARY_DIR}/libbpf_install)
+
+		file(MAKE_DIRECTORY ${LIBBPF_INSTALL}/include)
+		file(MAKE_DIRECTORY ${LIBBPF_INSTALL}/lib)
+
+		ExternalProject_Add(libbpf_ext
+			SOURCE_DIR      ${LIBBPF_SRC}
+			CONFIGURE_COMMAND ""   # не используем configure
+			BUILD_COMMAND   make -C ${LIBBPF_SRC}/src
+							BUILD_STATIC_ONLY=1
+							OBJDIR=${LIBBPF_BUILD}
+							LIBDIR=${LIBBPF_INSTALL}/lib
+							INCLUDEDIR=${LIBBPF_INSTALL}/include
+							install
+			INSTALL_COMMAND ""     # make install уже всё сделал
+			BUILD_BYPRODUCTS ${LIBBPF_INSTALL}/lib/libbpf.a
+		)
+
+		# Импортированная цель для libbpf
+		add_library(libbpf STATIC IMPORTED GLOBAL)
+		set_target_properties(libbpf PROPERTIES
+			IMPORTED_LOCATION             ${LIBBPF_INSTALL}/lib/libbpf.a
+			INTERFACE_INCLUDE_DIRECTORIES ${LIBBPF_INSTALL}/include
+		)
+		add_dependencies(libbpf libbpf_ext)
+		# Линкуем libbpf и системные зависимости (elf, z)
+		target_link_libraries(${QVPN_LIBRARY_NAME} PRIVATE libbpf elf z)
+		target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${LIBBPF_INSTALL}/include")
+
 		if(${QVPN_BUILD_BPF_FILTER})
-			# Пути
-			set(LIBBPF_SRC    "${CMAKE_CURRENT_SOURCE_DIR}/include/libbpf")
-			set(LIBBPF_BUILD  ${CMAKE_BINARY_DIR}/libbpf_build)
-			set(LIBBPF_INSTALL ${CMAKE_BINARY_DIR}/libbpf_install)
-
-			file(MAKE_DIRECTORY ${LIBBPF_INSTALL}/include)
-			file(MAKE_DIRECTORY ${LIBBPF_INSTALL}/lib)
-
-			ExternalProject_Add(libbpf_ext
-				SOURCE_DIR      ${LIBBPF_SRC}
-				CONFIGURE_COMMAND ""   # не используем configure
-				BUILD_COMMAND   make -C ${LIBBPF_SRC}/src
-								BUILD_STATIC_ONLY=1
-								OBJDIR=${LIBBPF_BUILD}
-								LIBDIR=${LIBBPF_INSTALL}/lib
-								INCLUDEDIR=${LIBBPF_INSTALL}/include
-								install
-				INSTALL_COMMAND ""     # make install уже всё сделал
-				BUILD_BYPRODUCTS ${LIBBPF_INSTALL}/lib/libbpf.a
-			)
-
-			# Импортированная цель для libbpf
-			add_library(libbpf STATIC IMPORTED GLOBAL)
-			set_target_properties(libbpf PROPERTIES
-				IMPORTED_LOCATION             ${LIBBPF_INSTALL}/lib/libbpf.a
-				INTERFACE_INCLUDE_DIRECTORIES ${LIBBPF_INSTALL}/include
-			)
-			add_dependencies(libbpf libbpf_ext)
-			# Линкуем libbpf и системные зависимости (elf, z)
-			target_link_libraries(${QVPN_LIBRARY_NAME} PRIVATE libbpf elf z)
-			target_include_directories(${QVPN_LIBRARY_NAME} PUBLIC "${LIBBPF_INSTALL}/include")
-
 			# Опционально: автоматическая компиляция eBPF‑программы
 			add_custom_command(
 				OUTPUT ${TARGET_DIRECTORY}/filter.bpf.o
