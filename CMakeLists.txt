@@ -197,7 +197,7 @@ if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 			add_library(libbpf STATIC IMPORTED GLOBAL)
 			set_target_properties(libbpf PROPERTIES
 				IMPORTED_LOCATION             ${LIBBPF_INSTALL}/lib/libbpf.a
-				INTERFACE_INCLUDE_DIRECTORIES ${LIBBPF_SRC}/include
+				INTERFACE_INCLUDE_DIRECTORIES ${LIBBPF_INSTALL}/include
 			)
 			add_dependencies(libbpf libbpf_ext)
 			# Линкуем libbpf и системные зависимости (elf, z)
