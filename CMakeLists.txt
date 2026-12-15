@@ -177,6 +177,9 @@ if(${QVPN_BUILD_SERVER} OR ${QVPN_BUILD_ALL})
 			set(LIBBPF_BUILD  ${CMAKE_BINARY_DIR}/libbpf_build)
 			set(LIBBPF_INSTALL ${CMAKE_BINARY_DIR}/libbpf_install)
 
+			file(MAKE_DIRECTORY ${LIBBPF_INSTALL}/include)
+			file(MAKE_DIRECTORY ${LIBBPF_INSTALL}/lib)
+
 			ExternalProject_Add(libbpf_ext
 				SOURCE_DIR      ${LIBBPF_SRC}
 				CONFIGURE_COMMAND ""   # не используем configure
