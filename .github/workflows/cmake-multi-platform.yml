@@ -146,6 +146,10 @@ jobs:
             artifacts/**/*linux*.tar.gz
             artifacts/**/*windows*.zip
 
+      - name: Copy attestation bundle for release
+        run: |
+          cp "${{ steps.attest.outputs.bundle-path }}" attestation.sigstore.json
+
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
@@ -153,5 +157,6 @@ jobs:
           files: |
             artifacts/**/*.tar.gz
             artifacts/**/*.zip
+            attestation.sigstore.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
