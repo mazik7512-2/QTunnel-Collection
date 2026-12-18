@@ -33,11 +33,11 @@ namespace QVPN
 
 			static constexpr UInt major_ver_ = 0;
 			static constexpr UInt minor_ver_ = 1;
-			static constexpr UInt patch_ver_ = 1;
+			static constexpr UInt patch_ver_ = 2;
 
 			static constexpr std::string_view major_name_ = "alpha";
 			static constexpr std::string_view minor_name_ = "Galaxy";
-			static constexpr std::string_view patch_name_ = "";
+			static constexpr std::string_view patch_name_ = "stable";
 
 			static constexpr UInt last_compatible_major_ver_ = 0;
 			static constexpr UInt last_compatible_minor_ver_ = 1;
@@ -1235,8 +1235,8 @@ namespace QVPN {
 
 			void add_status(const NetStatus& net_status)
 			{
-				status.status |= net_status.status;
-				status.success = net_status.success;
+				status.status = net_status.status;
+				status.success |= net_status.success;
 			}
 
 			std::pair<ConstDataIterator_t, ConstDataIterator_t> get_object_bytes(size_t i) const

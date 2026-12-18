@@ -2276,11 +2276,13 @@ namespace QVPN
 		};
 
 
-		template <class NetTools, is_addr Addr, is_logger Logger, is_statistic_adapter Stats>
-		requires is_net_tools<NetTools, Addr>
+		template <class NetTools, is_addr Addr, is_logger Logger, is_statistic_adapter Stats, class UserDeleter, class ... Args>
+		requires is_net_tools<NetTools, Addr> && std::invocable<UserDeleter, Args...>
 		class ServerUserHandle
 		{
 		private:
+
+			using DeleterObj = QVPN::Core::Tools::FunctorObject<UserDeleter, Args...>;
 
 			using BatchPacketsItemView = QVPN::Core::DataStructures::BatchPacketsItemView<Addr>;
 
@@ -2304,6 +2306,10 @@ namespace QVPN
 			std::shared_mutex m_{};
 
 			NetTools::FilterEngine filter_engine_ = NetTools::create_filter_engine();
+
+			DeleterObj user_deleter_;
+
+			std::atomic<UInt> workers_left_ = 0;
 
 		private:
 
@@ -2527,10 +2533,9 @@ namespace QVPN
 				bool running = true;
 
 				const auto& status = receive_data.get_status();
-
 				if (status.status == static_cast<int>(RetCodes::SC_BROKEN_SOCKET) || status.status == static_cast<int>(RetCodes::SC_CONN_RESET))
 				{
-					logger_.important_fail("User {} session closed.", user_);
+					logger_.simple_print("User {} session closed.", user_);
 					return false;
 				}
 
@@ -2663,7 +2668,9 @@ namespace QVPN
 				ss << "QTunnel from (" << user_socket_.get_remote_addr().to_string() << ":" << user_socket_.get_remote_port() << ") closed";
 				logger_.warning(ss.view());
 
-				user_socket_.close_socket();
+				workers_left_.fetch_sub(1, std::memory_order_relaxed);
+	
+				auto_clean();
 			}
 
 			auto response_loop_iteration(RawSocket& raw_socket, const QVPNServerSocketData& key, ReceiveDataEx& rd_ex)
@@ -2705,8 +2712,9 @@ namespace QVPN
 					res_packets.emplace_back(new_proxy_data, data_b, data_e);
 				}
 				auto send_res = transformer_.template encode_and_send<Socket>(user_socket_, res_packets.data(), res_packets.data() + res_packets.size());
+
 				if (send_res.status == RetCodes::SC_CONN_RESET || send_res.status == RetCodes::SC_BROKEN_SOCKET)
-					stop = false;
+					stop = true;
 
 				return std::make_pair<>(drop, stop);
 			}
@@ -2761,6 +2769,11 @@ namespace QVPN
 					keys_to_delete.clear();
 
 				}
+
+				workers_left_.fetch_sub(1, std::memory_order_relaxed);
+
+				auto_clean();
+
 			}
 
 			void drop_response_socket_(const QVPNServerSocketData& key)
@@ -2786,13 +2799,25 @@ namespace QVPN
 				return iter;
 			}
 
+			void auto_clean()
+			{
+				if (workers_left_.load() > 0)
+					return;
+
+				close_handle();
+				user_deleter_.invoke();
+			}
+
 		public:
 
-			ServerUserHandle()
-				: user_{}, user_socket_{}, transformer_{}
-			{
-				
-			}
+			
+			ServerUserHandle() = delete;
+
+			template <class Deleter, class ... Arguments>
+				requires std::invocable<Deleter, Arguments...>
+			ServerUserHandle(std::string_view user, Socket&& user_socket, QVPNLayersSettings<UByte*, Addr>& settings, Deleter&& deleter, Arguments&& ... args)
+				:user_(user), user_socket_(std::move(user_socket)), transformer_(settings), user_deleter_(std::forward<Deleter>(deleter), std::forward<Arguments>(args)...)
+			{}
 
 			ServerUserHandle(const ServerUserHandle& other)
 			{
@@ -2801,6 +2826,7 @@ namespace QVPN
 				user_socket_ = other.user_socket_;
 				transformer_ = other.transformer_;
 				filter_engine_ = other.filter_engine_;
+				user_deleter_ = other.user_deleter_;
 			}
 
 			ServerUserHandle& operator=(const ServerUserHandle& other)
@@ -2810,6 +2836,7 @@ namespace QVPN
 				user_socket_ = other.user_socket_;
 				transformer_ = other.transformer_;
 				filter_engine_ = other.filter_engine_;
+				user_deleter_ = other.user_deleter_;
 				return *this;
 			}
 
@@ -2820,6 +2847,7 @@ namespace QVPN
 				user_socket_ = std::move(other.user_socket_);
 				transformer_ = std::move(other.transformer_);
 				filter_engine_ = std::move(other.filter_engine_);
+				user_deleter_ = std::move(other.user_deleter_);
 			}
 
 			ServerUserHandle& operator=(ServerUserHandle&& other) noexcept
@@ -2829,18 +2857,11 @@ namespace QVPN
 				user_socket_ = std::move(other.user_socket_);
 				transformer_ = std::move(other.transformer_);
 				filter_engine_ = std::move(other.filter_engine_);
+				user_deleter_ = std::move(other.user_deleter_);
 				return *this;
 			}
 
-			ServerUserHandle(std::string_view user, Socket&& user_socket, QVPNLayersSettings<UByte*, Addr>& settings)
-				: transformer_(settings)
-			{
-				
-				user_ = user;
-				user_socket_ = std::move(user_socket);
-			}
-
-			void init()
+			void init_handle()
 			{
 				auto res = filter_engine_.init();
 				if (!res)
@@ -2850,17 +2871,19 @@ namespace QVPN
 			void start_request_loop(Stats& stats)
 			{
 				std::thread([this, &stats]() { request_loop(stats); }).detach();
+				workers_left_++;
 			}
 
 			void start_response_loop()
 			{
 				std::thread([this]() { response_loop(); }).detach();
+				workers_left_++;
 			}
 
-			void close()
+			void close_handle()
 			{
 				filter_engine_.close();
-				user_socket_.close();
+				user_socket_.close_socket();
 			}
 
 		};
@@ -2878,8 +2901,8 @@ namespace QVPN
 			requires is_net_tools<NetTools>
 		class QVPNServerDriver<Iter, Addr, NetTools, Database, Stats, Logger, QVPN::Core::QVPNServerWorkMode::SERVER_VPN>
 		{
-		private:
 
+		private:
 
 			using TLS13_Record = QVPN::Core::DataStructures::TLS13_RecordLittleEndian;
 			using TLS13_RecordGenStrategy = QVPN::Core::DataStructures::TLS13_DefaultRecordGenerationStrategy;
@@ -2900,29 +2923,8 @@ namespace QVPN
 
 			using NetRule = NetTools::NetRule;
 
-			IPv4GenStrategy ip4_strategy{};
-
-			QVPNServerSettings_<Iter> settings_;
-
 			using Socket = NetTools::Socket;
 			using RawSocket = NetTools::RawSocket;
-
-
-			NetRule net_rule_ = NetTools::create_net_rule();
-
-			std::vector<Socket> vpn_sockets_;
-			
-			using UserHandle = ServerUserHandle<NetTools, Addr, Logger, Stats>;
-
-			QVPNPacketTransformer<Addr, Iter> transformer_;
-			std::unordered_map<std::string_view, UserHandle> user_handles_{};
-
-			PacketPreParser pp_{};
-			PortGenerator pg_{};
-
-			std::shared_mutex m_;
-
-			Logger logger_{};
 
 			using NoNetTcpPacket = QVPN::Core::DataStructures::NoNetPacketTcpView;
 			using NoNetUdpPacket = QVPN::Core::DataStructures::NoNetPacketUdpView;
@@ -2967,37 +2969,49 @@ namespace QVPN
 
 			using BatchPacketsItemView = QVPN::Core::DataStructures::BatchPacketsItemView<Addr>;
 
+			template<class Deleter, class ... Args>
+			using UserHandle = ServerUserHandle<NetTools, Addr, Logger, Stats, Deleter, Args...>;
+
 		private:
 
 
-			const Socket& get_random_vpn_interface() const
-			{
-				std::random_device rd;
-				std::mt19937 gen(rd());
-				std::uniform_int_distribution<UInt> dist(0, vpn_sockets_.size() - 1);
-				return vpn_sockets_[dist(gen)];
-			}
+			std::function<void(std::string_view)> user_cleaner_ = [this](auto key) { std::unique_lock<std::shared_mutex> lk_{ m_ }; user_handles_.erase(key); };
+
+		private:
+
+			using UserHandleAutoClean = UserHandle<std::function<void(std::string_view)>, std::string_view>;
+
+			IPv4GenStrategy ip4_strategy{};
+
+			QVPNServerSettings_<Iter> settings_;
+
+			NetRule net_rule_ = NetTools::create_net_rule();
+
+			std::vector<Socket> vpn_sockets_;
 			
-			void process_socket_(std::shared_ptr<Socket> client_socket, Stats& stats, std::string_view user)
+
+			QVPNPacketTransformer<Addr, Iter> transformer_;
+			std::unordered_map<std::string_view, UserHandleAutoClean> user_handles_;
+
+			PacketPreParser pp_{};
+			PortGenerator pg_{};
+
+			std::shared_mutex m_;
+
+			Logger logger_{};
+
+
+
+		private:
+
+			void print_active_users()
 			{
 				std::stringstream ss{};
-				ss << "QTunnel from (" << client_socket->get_remote_addr().to_string() << ":" << client_socket->get_remote_port() << ") initialized";
-				logger_.success(ss.view());
-
-				std::unordered_map<QVPNServerSocketData, RawSocket, QVPNServerSocketData_NoServerLocalAddrHasher> socket_map{};
-				bool status = true;
-				while (status)
+				for (auto& it : user_handles_)
 				{
-					status = vpn_request_loop_iteration(client_socket, socket_map, stats, user);
+					ss << it.first << " ";
 				}
-
-				ss.str("");
-				ss << "QTunnel from (" << client_socket->get_remote_addr().to_string() << ":" << client_socket->get_remote_port() << ") closed";
-				logger_.warning(ss.view());
-
-				client_socket->shutdown();
-				client_socket->close_socket();
-				client_socket->disconnect();
+				logger_.important_print("Active users: {}", ss.view());
 			}
 
 			void listen_and_connect_socket_(Socket& socket, Database& database, Stats& stats)
@@ -3017,8 +3031,8 @@ namespace QVPN
 						
 						auto client_socket = socket.template accept<Addr>(); // TODO: заменить на общую функцию для tcp и udp
 
-						QVPNSocketSettings settings(false, 0, true);
-						logger_.info("Applied settings to socket");
+						QVPNSocketSettings settings(false, 1'000'000, false);
+						logger_.info("Applied settings to client socket");
 						client_socket.apply_settings(settings);
 
 						std::stringstream ss_ac{};
@@ -3104,10 +3118,23 @@ namespace QVPN
 						if (res.success)
 						{
 							logger_auth_success(client_socket);
-							user_handles_.emplace(std::piecewise_construct, std::forward_as_tuple(user), std::forward_as_tuple(user, std::move(client_socket), settings_));
-							user_handles_[user].init();
-							user_handles_[user].start_request_loop(stats);
-							user_handles_[user].start_response_loop();
+
+							{
+								std::unique_lock<std::shared_mutex> lk_{ m_ };
+								//user_handles_.emplace(std::piecewise_construct, std::forward_as_tuple(user), std::forward_as_tuple(user, std::move(client_socket), settings_, user_cleaner_, user));
+								user_handles_.try_emplace(user, user, std::move(client_socket), settings_, user_cleaner_, user); // use try_emplace, because emplace need default ctor
+							}
+
+							auto it = user_handles_.find(user);
+							if (it != user_handles_.end())
+							{
+								auto& handle = it->second;
+								handle.init_handle();
+								handle.start_request_loop(stats);
+								handle.start_response_loop(); // TODO: переделать, на закрытие ДОБАВИТЬ ДЕЛЕТЕР с лямбдой
+								logger_.important_success("User {} successfully connected.", user);
+								print_active_users();
+							}
 						}
 						else
 						{

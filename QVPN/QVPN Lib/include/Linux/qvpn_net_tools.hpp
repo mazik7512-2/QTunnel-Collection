@@ -800,10 +800,12 @@ namespace QVPN {
 			{
 				// IP_HDRINCL WORK ONLY FOR RAW SOCKETS
 
+				constexpr int microsecs_in_sec = 1'000'000;
+
 				int timeout = settings.receive_timeout_ms();
 				timeval tv;
-				tv.tv_sec = 0;
-				tv.tv_usec = timeout;;
+				tv.tv_sec = timeout / microsecs_in_sec;
+				tv.tv_usec = timeout % microsecs_in_sec;
 				int optlen = sizeof(tv);
 				if (setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, &tv, optlen) == -1)
 				{
@@ -834,13 +836,11 @@ namespace QVPN {
 			template <QVPN::Core::is_proto_template AppLevelProtoTemplate>
 			SafeReceiveData<AppLevelProtoTemplate> safe_recv(int flags = 0)
 			{
-				int num_calls = 0;
 				int num_tries = 20;
 				SafeReceiveData<AppLevelProtoTemplate> sf_data{};
 				SafeReceiveSignal signal = SafeReceiveSignal::SFR_NO_DATA;
-				while (signal != SafeReceiveSignal::SFR_FULL_DATA || signal == SafeReceiveSignal::SFR_ERROR || num_tries <= 0)
+				while (signal != SafeReceiveSignal::SFR_FULL_DATA && signal != SafeReceiveSignal::SFR_ERROR && num_tries > 0)
 				{
-					num_calls++;
 					auto data = receive(flags);
 					sf_data.add_status(data.status);
 					if (!data.status.success)
@@ -1068,10 +1068,10 @@ namespace QVPN {
 				int num_tries = 20;
 				SafeReceiveData<AppLevelProtoTemplate> sf_data{};
 				SafeReceiveSignal signal = SafeReceiveSignal::SFR_NO_DATA;
-				while (signal != SafeReceiveSignal::SFR_FULL_DATA || signal == SafeReceiveSignal::SFR_ERROR || num_tries <= 0)
+				while (signal != SafeReceiveSignal::SFR_FULL_DATA && signal != SafeReceiveSignal::SFR_ERROR && num_tries > 0)
 				{
 					auto data = receive(flags);
-					sf_data.set_status(data.status);
+					sf_data.add_status(data.status);
 					if (!data.status.success)
 					{
 						num_tries--;

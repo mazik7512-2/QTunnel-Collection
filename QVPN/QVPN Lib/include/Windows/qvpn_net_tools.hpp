@@ -675,9 +675,12 @@ namespace QVPN {
 					perror("Failed to apply IP_HDRINCL option to socket");
 				}
 
+				constexpr int milliesecs_in_sec = 1'000;
+
 				int timeout = settings.receive_timeout_ms();
-				optlen = sizeof(timeout);
-				if (setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), optlen))
+				int milliesecs = timeout / milliesecs_in_sec;
+				optlen = sizeof(milliesecs);
+				if (setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&milliesecs), optlen))
 				{
 					perror("Failed to apply timeout option to socket");
 				}
@@ -709,10 +712,10 @@ namespace QVPN {
 				int num_tries = 20;
 				SafeReceiveData<AppLevelProtoTemplate> sf_data{};
 				SafeReceiveSignal signal = SafeReceiveSignal::SFR_NO_DATA;
-				while (signal != SafeReceiveSignal::SFR_FULL_DATA || signal == SafeReceiveSignal::SFR_ERROR || num_tries <= 0)
+				while (signal != SafeReceiveSignal::SFR_FULL_DATA && signal != SafeReceiveSignal::SFR_ERROR && num_tries > 0)
 				{
 					auto data = receive(flags);
-					sf_data.set_status(data.status);
+					sf_data.add_status(data.status);
 					if (!data.status.success)
 					{
 						num_tries--;
@@ -902,9 +905,12 @@ namespace QVPN {
 					perror("Failed to apply IP_HDRINCL option to raw socket");
 				}
 
+				constexpr int milliesecs_in_sec = 1'000;
 				int timeout = settings.receive_timeout_ms();
-				optlen = sizeof(timeout);
-				if (setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), optlen))
+				
+				int milliesecs = timeout / milliesecs_in_sec;
+				optlen = sizeof(milliesecs);
+				if (setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&milliesecs), optlen))
 				{
 					perror("Failed to apply timeout option to raw socket");
 				}
@@ -936,10 +942,10 @@ namespace QVPN {
 				int num_tries = 20;
 				SafeReceiveData<AppLevelProtoTemplate> sf_data{};
 				SafeReceiveSignal signal = SafeReceiveSignal::SFR_NO_DATA;
-				while (signal != SafeReceiveSignal::SFR_FULL_DATA || signal == SafeReceiveSignal::SFR_ERROR || num_tries <= 0)
+				while (signal != SafeReceiveSignal::SFR_FULL_DATA && signal != SafeReceiveSignal::SFR_ERROR && num_tries > 0)
 				{
 					auto data = receive(flags);
-					sf_data.set_status(data.status);
+					sf_data.add_status(data.status);
 					if (!data.status.success)
 					{
 						num_tries--;

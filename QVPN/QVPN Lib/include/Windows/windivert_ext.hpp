@@ -522,7 +522,7 @@ namespace QVPN {
 							auto [res_b, res_e] = std::visit([](auto& p) { return p.bytes(); }, inj_packet);
 
 							res_packets.insert(res_packets.end(), res_b, res_e);
-							addr[i].Impostor = true;
+							addr[0].Impostor = true;
 							res_addrs.push_back(addr[0]); // ??? dummy addr
 							packets_counter++;
 						}
