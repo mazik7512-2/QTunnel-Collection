@@ -3,10 +3,10 @@
 	url = https://github.com/libbpf/libbpf.git
 [submodule "include/libmnl"]
 	path = include/libmnl
-	url = https://git.netfilter.org/libmnl
+	url = https://repo.or.cz/libmnl.git
 [submodule "include/libnftnl"]
 	path = include/libnftnl
-	url = https://git.netfilter.org/libnftnl
+	url = https://repo.or.cz/libnftnl.git
 [submodule "include/nftables"]
 	path = include/nftables
-	url = https://git.netfilter.org/nftables
+	url = https://repo.or.cz/nftables.git
